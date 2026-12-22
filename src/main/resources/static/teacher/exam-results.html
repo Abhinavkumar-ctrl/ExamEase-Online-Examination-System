@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Exam Results &amp; Attempts – ExamEase</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="/css/styles.css" rel="stylesheet">
+</head>
+<body>
+<div class="mobile-backdrop" id="mobileBackdrop" onclick="EE.toggleSidebar()"></div>
+<div class="app-shell">
+    <aside class="sidebar" id="appSidebar">
+        <div class="sidebar-header">
+            <span class="brand-mark">E</span>
+            <div><div class="fw-bold">ExamEase</div><div class="small text-white-50">Teacher Portal</div></div>
+        </div>
+        <nav class="sidebar-nav">
+            <a class="sidebar-link" href="/teacher/dashboard.html"><i class="bi bi-arrow-left"></i>Back to Exams</a>
+            <a class="sidebar-link" id="navQuestionsLink" href="#"><i class="bi bi-list-check"></i>MCQ Questions</a>
+            <a class="sidebar-link active" href="#"><i class="bi bi-bar-chart"></i>Attempts &amp; Results</a>
+        </nav>
+        <div class="sidebar-footer">
+            <div class="small fw-semibold text-white text-truncate" id="sidebarUserName">Teacher</div>
+            <div class="small text-white-50 text-truncate mb-2" id="sidebarUserEmail"></div>
+            <button class="btn btn-outline-light btn-sm w-100" onclick="EE.logout()"><i class="bi bi-box-arrow-right me-1"></i>Logout</button>
+        </div>
+    </aside>
+
+    <main class="main-area">
+        <header class="topbar">
+            <div class="d-flex align-items-center gap-3">
+                <button class="btn btn-light border d-lg-none" onclick="EE.toggleSidebar()"><i class="bi bi-list"></i></button>
+                <div>
+                    <h5 class="fw-bold mb-0" id="examTitle">Exam Results</h5>
+                    <div class="small text-muted">Registered student attempts and score distribution</div>
+                </div>
+            </div>
+            <button class="btn btn-outline-primary btn-sm" onclick="exportCsv()"><i class="bi bi-download me-1"></i>Export CSV</button>
+        </header>
+
+        <div class="content-pad">
+            <div class="row g-3 mb-4" id="summaryKpis"></div>
+
+            <div class="row g-4 mb-4">
+                <div class="col-lg-12">
+                    <div class="panel-card p-4">
+                        <h6 class="fw-bold mb-3">Score Distribution (%)</h6>
+                        <canvas id="distChart" height="90"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-card p-4">
+                <h6 class="fw-bold mb-3">Student Attempts &amp; Scores</h6>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead>
+                            <tr><th>Student</th><th>Email</th><th>Status</th><th>Started</th><th>Submitted</th><th>Score</th><th>Percentage</th><th>Grade</th></tr>
+                        </thead>
+                        <tbody id="attemptsTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="/js/api.js"></script>
+<script>
+    const examId = new URLSearchParams(window.location.search).get('examId');
+    let attemptsData = [];
+    let chartInst = null;
+
+    async function load() {
+        try {
+            const [exam, attempts, results] = await Promise.all([
+                EE.get(`/api/exams/${examId}`),
+                EE.get(`/api/attempts/exam/${examId}`),
+                EE.get(`/api/results/exam/${examId}`)
+            ]);
+            attemptsData = attempts;
+            document.getElementById('examTitle').textContent = `${exam.title} – Results`;
+
+            const avg = results.length ? results.reduce((s, r) => s + Number(r.percentage), 0) / results.length : 0;
+            const high = results.length ? Math.max(...results.map(r => Number(r.percentage))) : 0;
+            const passCount = results.filter(r => Number(r.percentage) >= 40).length;
+
+            document.getElementById('summaryKpis').innerHTML = [
+                { label: 'Total Attempts', val: attempts.length, cls: 'badge-soft-primary', icon: 'bi-people' },
+                { label: 'Average Score', val: `${avg.toFixed(1)}%`, cls: 'badge-soft-warning', icon: 'bi-graph-up' },
+                { label: 'Highest Score', val: `${high.toFixed(1)}%`, cls: 'badge-soft-success', icon: 'bi-trophy' },
+                { label: 'Pass Rate (≥40%)', val: results.length ? `${Math.round(passCount * 100 / results.length)}%` : '—', cls: 'badge-soft-success', icon: 'bi-check2-circle' }
+            ].map(k => `<div class="col-6 col-xl-3"><div class="kpi-card">
+                <div><div class="kpi-label mb-1">${k.label}</div><div class="kpi-value">${k.val}</div></div>
+                <span class="icon-badge ${k.cls}"><i class="bi ${k.icon}"></i></span>
+            </div></div>`).join('');
+
+            const buckets = [0, 0, 0, 0, 0];
+            results.forEach(r => {
+                const p = Number(r.percentage);
+                if (p < 20) buckets[0]++;
+                else if (p < 40) buckets[1]++;
+                else if (p < 60) buckets[2]++;
+                else if (p < 80) buckets[3]++;
+                else buckets[4]++;
+            });
+            if (chartInst) chartInst.destroy();
+            chartInst = new Chart(document.getElementById('distChart'), {
+                type: 'bar',
+                data: {
+                    labels: ['0–19%', '20–39%', '40–59%', '60–79%', '80–100%'],
+                    datasets: [{ label: 'Students', data: buckets, backgroundColor: ['#dc2626', '#f97316', '#f59e0b', '#3b82f6', '#10b981'], borderRadius: 8 }]
+                },
+                options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+            });
+
+            const tbody = document.getElementById('attemptsTbody');
+            if (!attempts.length) {
+                tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="bi bi-clipboard-data"></i>No students have attempted this examination yet.</div></td></tr>';
+                return;
+            }
+            tbody.innerHTML = attempts.map(a => `<tr>
+                <td class="fw-semibold">${EE.escapeHtml(a.studentName)}</td>
+                <td class="small text-muted">${EE.escapeHtml(a.studentEmail)}</td>
+                <td><span class="badge rounded-pill ${a.status === 'SUBMITTED' ? 'badge-soft-success' : a.status === 'EXPIRED' ? 'badge-soft-danger' : 'badge-soft-warning'}">${a.status}</span></td>
+                <td class="small text-muted">${EE.formatDateTime(a.startedAt)}</td>
+                <td class="small text-muted">${EE.formatDateTime(a.submittedAt)}</td>
+                <td class="fw-semibold">${a.scoreObtained !== null ? `${Number(a.scoreObtained).toFixed(1)} / ${Number(a.totalMarks).toFixed(1)}` : '—'}</td>
+                <td>${a.percentage !== null ? `${Number(a.percentage).toFixed(1)}%` : '—'}</td>
+                <td>${EE.gradeBadge(a.grade)}</td>
+            </tr>`).join('');
+        } catch (err) { EE.toast(err.message, 'danger'); }
+    }
+
+    function exportCsv() {
+        if (!attemptsData.length) return EE.toast('No results to export.', 'warning');
+        const rows = [['Student', 'Email', 'Status', 'Score', 'Total Marks', 'Percentage', 'Grade']];
+        attemptsData.forEach(a => rows.push([a.studentName, a.studentEmail, a.status, a.scoreObtained ?? '', a.totalMarks ?? '', a.percentage ?? '', a.grade ?? '']));
+        const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `examease-exam-${examId}-results.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    (async () => {
+        if (!examId) { window.location.href = '/teacher/dashboard.html'; return; }
+        document.getElementById('navQuestionsLink').href = `/teacher/manage-questions.html?examId=${examId}`;
+        const user = await EE.requireAuth(['ROLE_TEACHER', 'ROLE_ADMIN']);
+        if (user) load();
+    })();
+</script>
+</body>
+</html>

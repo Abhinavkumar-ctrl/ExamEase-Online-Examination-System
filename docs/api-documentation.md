@@ -1,68 +1,81 @@
-# ExamEase – Shared REST API Contract
+# ExamEase – Complete REST API Documentation
 
-> **Purpose:** Frozen endpoint contract shared by all 5 members so frontend and backend branches integrate cleanly.
-> **Auth Mechanism:** Spring Security session-based authentication (`JSESSIONID` cookie) with BCrypt password hashing *(easy for static HTML/JS served from the same origin and Postman cookie jar)*.
-> **Error Format:** JSON `{ "timestamp": "...", "status": 400, "error": "Bad Request", "message": "...", "path": "..." }`
+> **Auth Mechanism:** Spring Security session cookie (`JSESSIONID`, `HttpOnly`, `SameSite=Lax`). Enable Cookie Jar in Postman.
+> **Postman Import:** [`docs/ExamEase-Postman-Collection.json`](ExamEase-Postman-Collection.json)
+> **Standard Error Body:**
+> ```json
+> {
+>   "timestamp": "2026-12-19T02:10:00",
+>   "status": 400,
+>   "error": "Bad Request",
+>   "message": "Exam end time must be after the start time.",
+>   "path": "/api/exams",
+>   "fieldErrors": null
+> }
+> ```
 
-## 1. Authentication (`/api/auth`) – Member 1
+## 1. Public & Health
 
-| Method | Endpoint | Access | Description |
+| Method | Endpoint | Auth | Response |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | Public | Register a new `STUDENT` or `TEACHER` (validates email uniqueness, password strength) |
-| `POST` | `/api/auth/login` | Public | Authenticate user & establish session cookie |
-| `POST` | `/api/auth/logout` | Authenticated | Invalidate current session |
-| `GET` | `/api/auth/me` | Authenticated | Return current user profile & roles (no password hash) |
+| `GET` | `/actuator/health` | Public | `{ "status": "UP" }` |
+| `GET` | `/api/public/platform-info` | Public | `PlatformInfoDto` (name, tagline, supportEmail, announcement) |
 
-## 2. Admin Module (`/api/admin`) – Member 1
+## 2. Authentication (`/api/auth`)
 
-| Method | Endpoint | Access | Description |
+| Method | Endpoint | Auth | Request Body | Response |
+|---|---|---|---|---|
+| `POST` | `/api/auth/register` | Public | `{ fullName, email, password, role: "STUDENT"\|"TEACHER" }` | `201 Created` `UserDto` (`409` duplicate, `400` ADMIN blocked) |
+| `POST` | `/api/auth/login` | Public | `{ email, password }` | `200 OK` `UserDto` + `Set-Cookie: JSESSIONID=...` |
+| `POST` | `/api/auth/logout` | Authenticated | — | `200 OK` `{ "message": "Signed out successfully." }` |
+| `GET` | `/api/auth/me` | Authenticated | — | `200 OK` `UserDto` |
+
+## 3. Admin (`/api/admin`) — `ROLE_ADMIN` only
+
+| Method | Endpoint | Query / Body | Response |
 |---|---|---|---|
-| `GET` | `/api/admin/users` | `ROLE_ADMIN` | List registered users (optional `?role=STUDENT\|TEACHER`) |
-| `PATCH` | `/api/admin/users/{id}/status` | `ROLE_ADMIN` | Activate or deactivate user account (`{ "active": true/false }`) |
-| `GET` | `/api/admin/stats` | `ROLE_ADMIN` | Platform counts: students, teachers, exams, attempts, avg percentage |
+| `GET` | `/api/admin/users` | `?role=ALL\|STUDENT\|TEACHER\|ADMIN&active=&search=&page=0&size=10` | `PageResponse<UserDto>` |
+| `PATCH` | `/api/admin/users/{id}/status` | `{ "active": false }` | `200 OK` `UserDto` (`400` self-deactivation) |
+| `GET` | `/api/admin/stats` | — | `AdminStatsDto` |
+| `GET` | `/api/admin/platform-info` | — | `PlatformInfoDto` |
+| `PUT` | `/api/admin/platform-info` | `{ platformName, tagline, supportEmail, announcement }` | `PlatformInfoDto` |
 
-## 3. Exam Management (`/api/exams`) – Member 2
+## 4. Exams (`/api/exams`)
 
-| Method | Endpoint | Access | Description |
+| Method | Endpoint | Auth | Request Body / Query | Response |
+|---|---|---|---|---|
+| `POST` | `/api/exams` | `ROLE_TEACHER` | `{ title, description, instructions, durationMinutes, startTime, endTime }` | `201 Created` `ExamResponse` |
+| `GET` | `/api/exams/teacher` | `ROLE_TEACHER` | `?search=&published=&page=0&size=10` | `PageResponse<ExamResponse>` |
+| `GET` | `/api/exams/available` | `ROLE_STUDENT` | `?search=&page=0&size=12` | `PageResponse<ExamResponse>` |
+| `GET` | `/api/exams/{examId}` | Authenticated | — | `ExamResponse` (owner/admin/published student) |
+| `PUT` | `/api/exams/{examId}` | `ROLE_TEACHER` (owner) | `ExamRequest` | `200 OK` `ExamResponse` |
+| `PATCH` | `/api/exams/{examId}/availability` | `ROLE_TEACHER` (owner) | `{ "published": true }` | `200 OK` `ExamResponse` (`400` if 0 questions) |
+| `DELETE` | `/api/exams/{examId}` | `ROLE_TEACHER` (owner) | — | `200 OK` `{ "message": "..." }` |
+
+## 5. Questions (`/api/exams/{examId}/questions`) — `ROLE_TEACHER` (owner) only
+
+| Method | Endpoint | Request Body | Response |
 |---|---|---|---|
-| `POST` | `/api/exams` | `ROLE_TEACHER` | Create new exam (title, description, instructions, durationMinutes, startTime, endTime) |
-| `GET` | `/api/exams/teacher` | `ROLE_TEACHER` | List exams created by the logged-in teacher |
-| `GET` | `/api/exams/available` | `ROLE_STUDENT` | List published exams currently within schedule / upcoming |
-| `GET` | `/api/exams/{examId}` | Authenticated | Get exam details & instructions (teachers see own; students see published only) |
-| `PUT` | `/api/exams/{examId}` | `ROLE_TEACHER` | Update exam metadata/schedule (owner only) |
-| `PATCH` | `/api/exams/{examId}/availability` | `ROLE_TEACHER` | Toggle `published` flag (owner only) |
-| `DELETE` | `/api/exams/{examId}` | `ROLE_TEACHER` | Delete exam (owner only) |
+| `POST` | `/api/exams/{examId}/questions` | `{ questionText, marks, displayOrder, options: [{ optionText, correct }] }` | `201 Created` `QuestionResponse` (recalculates `totalMarks`) |
+| `GET` | `/api/exams/{examId}/questions` | — | `List<QuestionResponse>` (includes `correct` for teacher) |
+| `PUT` | `/api/exams/{examId}/questions/{questionId}` | `QuestionRequest` | `200 OK` `QuestionResponse` |
+| `DELETE` | `/api/exams/{examId}/questions/{questionId}` | — | `200 OK` `{ "message": "..." }` |
 
-## 4. Question Management (`/api/exams/{examId}/questions`) – Member 3
+## 6. Student Attempts (`/api/attempts`)
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `POST` | `/api/exams/{examId}/questions` | `ROLE_TEACHER` | Add MCQ question with options (exactly one marked `isCorrect: true`) and marks |
-| `GET` | `/api/exams/{examId}/questions` | `ROLE_TEACHER` | List all questions including `isCorrect` for exam owner |
-| `PUT` | `/api/exams/{examId}/questions/{questionId}` | `ROLE_TEACHER` | Update question text, marks, or options |
-| `DELETE` | `/api/exams/{examId}/questions/{questionId}` | `ROLE_TEACHER` | Delete a question |
+| Method | Endpoint | Auth | Request Body | Response |
+|---|---|---|---|---|
+| `POST` | `/api/attempts/exams/{examId}/start` | `ROLE_STUDENT` | — | `201 Created` `AttemptViewResponse` (NO `correct` field!) |
+| `GET` | `/api/attempts/{attemptId}` | `ROLE_STUDENT` (owner) | — | `AttemptViewResponse` with `remainingSeconds` & saved answers |
+| `PUT` | `/api/attempts/{attemptId}/answer` | `ROLE_STUDENT` (owner) | `{ questionId, selectedOptionId }` | `SavedAnswerDto` (`410` if expired) |
+| `POST` | `/api/attempts/{attemptId}/submit` | `ROLE_STUDENT` (owner) | `{ answers: [{ questionId, selectedOptionId }] }` | `ResultResponse` (`409` duplicate submit) |
+| `GET` | `/api/attempts/exam/{examId}` | `ROLE_TEACHER` / `ROLE_ADMIN` | — | `List<AttemptSummaryDto>` |
 
-## 5. Student Examination Attempts (`/api/attempts`) – Member 3
+## 7. Results & Leaderboard (`/api/results`)
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `POST` | `/api/attempts/exams/{examId}/start` | `ROLE_STUDENT` | Start attempt (enforces schedule, single attempt rule, returns `deadlineAt` + questions **WITHOUT `isCorrect`**) |
-| `GET` | `/api/attempts/{attemptId}` | `ROLE_STUDENT` | Resume active attempt (returns remaining seconds + sanitized questions **WITHOUT `isCorrect`**) |
-| `POST` | `/api/attempts/{attemptId}/submit` | `ROLE_STUDENT` | Submit selected answers, enforce server-side deadline & reject duplicate submit, trigger automatic evaluation |
-
-> **Security Rule:** Student endpoints MUST use `StudentOptionDTO { id, optionText }` — never expose `isCorrect`.
-
-## 6. Results & Analytics (`/api/results`) – Member 4
-
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `GET` | `/api/results/attempt/{attemptId}` | Student (owner) / Teacher (exam owner) / Admin | View calculated score, total marks, percentage & grade |
-| `GET` | `/api/results/my-history` | `ROLE_STUDENT` | Logged-in student's completed examination history |
-| `GET` | `/api/results/exam/{examId}` | `ROLE_TEACHER` / `ROLE_ADMIN` | All student results for a specific exam |
-| `GET` | `/api/results/leaderboard` | Authenticated | Top students ranked by average percentage (optional `?examId=`) |
-
-## 7. Operational Health – Member 5
-
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `GET` | `/actuator/health` | Public | Container health check endpoint (`{ "status": "UP" }`) |
+| Method | Endpoint | Auth | Query | Response |
+|---|---|---|---|---|
+| `GET` | `/api/results/attempt/{attemptId}` | Student owner / Exam Teacher / Admin | — | `ResultResponse` |
+| `GET` | `/api/results/my-history` | `ROLE_STUDENT` | — | `List<ResultResponse>` |
+| `GET` | `/api/results/exam/{examId}` | Exam Teacher / Admin | — | `List<ResultResponse>` |
+| `GET` | `/api/results/leaderboard` | Authenticated | `?examId=` (optional) | `List<LeaderboardEntryDto>` |

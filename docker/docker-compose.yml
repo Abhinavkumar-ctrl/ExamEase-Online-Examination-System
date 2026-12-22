@@ -1,0 +1,78 @@
+# ==============================================================================
+# ExamEase Multi-Container Deployment (Docker Compose v2)
+# Run with: docker compose -f docker/docker-compose.yml up --build
+# Copy ../.env.example to .env inside project root or export env vars first.
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # Service 1: MySQL 8 Database with Persistent Named Volume & Health Check
+  # ----------------------------------------------------------------------------
+  mysql:
+    image: mysql:8.0
+    container_name: examease-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-examease}
+      MYSQL_USER: ${DB_USERNAME:-examease_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    ports:
+      - "${DB_PORT_HOST:-3307}:3306"
+    volumes:
+      # Named volume ensures DB data survives container recreation
+      - mysql_data:/var/lib/mysql
+    networks:
+      - examease-net
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ----------------------------------------------------------------------------
+  # Service 2: ExamEase Spring Boot Application (connects via hostname 'mysql')
+  # ----------------------------------------------------------------------------
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: ${DOCKERHUB_USERNAME:-local}/examease-app:${IMAGE_TAG:-1.0.0}
+    container_name: examease-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+      SERVER_PORT: 8080
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-examease}
+      DB_USERNAME: ${DB_USERNAME:-examease_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Platform Administrator}
+      APP_SEED_DEMO: ${APP_SEED_DEMO:-true}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    networks:
+      - examease-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+# Persistent volume for MySQL data
+volumes:
+  mysql_data:
+    driver: local
+
+# User-defined bridge network enabling service-name DNS (app -> mysql)
+networks:
+  examease-net:
+    driver: bridge

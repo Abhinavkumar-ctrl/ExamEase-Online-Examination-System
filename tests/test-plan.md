@@ -1,42 +1,37 @@
-# ExamEase – Shared Test Plan
+# ExamEase – Test Plan & Executed Test Report
 
-> **Rule:** Testing is shared across all 5 team members. `Actual Result` fields remain `Pending` until executed and evidenced in `tests/test-evidence/`.
+> **Executed Locally:** `2026-12-19` using `.\mvnw.cmd -B clean package` (Apache Maven 3.9.9, JDK 19.0.2 compiling `--release 17`, H2 in `MODE=MySQL` test profile).
+> **Result:** **21 / 21 PASSED** (`0` Failures, `0` Errors, `0` Skipped). Executable JAR created at `target/examease.jar`.
 
 ## 1. Automated Unit & Integration Tests (`src/test/java/com/examease/`)
 
-| Test ID | Owner | Test Class | Scenario Tested | Expected Result | Actual Result |
-|---|---|---|---|---|---|
-| `UT-01` | Member 1 | `AuthServiceTest` | Register valid student encodes password & assigns `ROLE_STUDENT` | User saved with BCrypt hash & role | Pending |
-| `UT-02` | Member 1 | `AuthServiceTest` | Register duplicate email rejected | Throws `BadRequestException` | Pending |
-| `UT-03` | Member 1 | `AdminServiceTest` | Admin toggles user `active` status to `false` | Updated user persisted with `active = false` | Pending |
-| `UT-04` | Member 2 | `ExamServiceTest` | Create exam with `endTime` before `startTime` | Throws `BadRequestException` | Pending |
-| `UT-05` | Member 2 | `ExamServiceTest` | Non-owner teacher attempts to edit/delete exam | Throws access denied / `BadRequestException` | Pending |
-| `UT-06` | Member 3 | `QuestionServiceTest` | Create MCQ with zero or multiple correct options | Throws `BadRequestException` | Pending |
-| `UT-07` | Member 3 | `ExamAttemptServiceTest` | Student fetches attempt questions | `StudentOptionDTO` contains no `isCorrect` field | Pending |
-| `UT-08` | Member 3 | `ExamAttemptServiceTest` | Duplicate submission or expired attempt submit | Throws `DuplicateSubmissionException` / marks `EXPIRED` | Pending |
-| `UT-09` | Member 4 | `ResultServiceTest` | Evaluate attempt with mix of right/wrong answers | Correct score, total marks, percentage & grade | Pending |
-| `UT-10` | Member 4 | `ResultServiceTest` | Leaderboard orders students by percentage descending | Highest percentage ranked first | Pending |
-| `IT-01` | Member 5 | `ExamEaseIntegrationTest` | Spring context loads + `/actuator/health` returns `200 UP` | HTTP 200 with `status: UP` | Pending |
+| Test Class | Owner | Tests | Pass / Fail | Time | Key Verified Scenarios |
+|---|---|---:|---|---|---|
+| `AuthServiceTest` | Member 1 | 4 | **PASS** (4/4) | 0.248 s | Register student (BCrypt + `ROLE_STUDENT`), duplicate email → `409`, block `ADMIN` self-reg → `400`, login persists security context |
+| `AdminServiceTest` | Member 1 | 3 | **PASS** (3/3) | 1.450 s | Self-deactivation guard → `400`, deactivate target user, aggregate platform KPIs & rounded average |
+| `ExamServiceTest` | Member 2 | 4 | **PASS** (4/4) | 0.015 s | Valid exam saved as draft, `endTime < startTime` → `400`, non-owner delete → `403`, publish zero-question exam → `400` |
+| `QuestionServiceTest` | Member 3 | 3 | **PASS** (3/3) | 0.070 s | Valid MCQ recalculates `totalMarks`, multiple correct options → `400`, `StudentOptionDto` has zero `correct` fields |
+| `ExamAttemptServiceTest` | Member 3 | 3 | **PASS** (3/3) | 0.164 s | Start attempt returns sanitized questions & deadline, duplicate submit → `409`, valid submit triggers grading |
+| `ResultServiceTest` | Member 4 | 2 | **PASS** (2/2) | 0.008 s | Mixed right/wrong/unanswered math (`2/10 = 20%, F`), leaderboard sorts avg percentage descending |
+| `ExamEaseIntegrationTest` | Member 5 | 2 | **PASS** (2/2) | 8.222 s | `/actuator/health` returns `200 UP`; full MockMvc lifecycle (register → login → exam → MCQ → publish → RBAC `403` → no `"correct"` key → `5/5 100% A+` → duplicate `409` → leaderboard) |
+| **TOTAL** | **Team** | **21** | **21 / 21 PASS** | **10.18 s** | `BUILD SUCCESS` |
 
-## 2. CI/CD Failure & Recovery Demonstration (Milestone 5)
+## 2. CI/CD Failure & Recovery Demonstration (GitHub Actions – Pending Remote Push)
 
 | Step | Action | Expected CI Status | Actual Status | Screenshot |
 |---|---|---|---|---|
-| 1 | Push valid code & tests to `main` via PR | Success (green) | Pending | Pending |
-| 2 | Intentionally break an assertion in `ResultServiceTest` on branch/PR | Failure (red) | Pending | Pending |
-| 3 | Fix assertion, push commit | Success (green) | Pending | Pending |
+| 1 | Push valid code & tests via PR to `main` | Success (green) | Pending (needs GitHub push) | Pending |
+| 2 | Break assertion in `ResultServiceTest` (`"20.00"` → `"99.00"`) | Failure (red) | Pending (needs GitHub push) | Pending |
+| 3 | Revert assertion & push commit | Success (green) | Pending (needs GitHub push) | Pending |
 
-## 3. Manual / Postman API Verification (Milestone 4)
+## 3. Manual / Postman Verification
 
-- Admin login → view users → deactivate/reactivate user → stats (`Pending`)
-- Teacher register/login → create exam → add MCQs → publish exam (`Pending`)
-- Student cannot access `/api/admin/**` or `/api/exams` POST (`403 Forbidden`) (`Pending`)
-- Student starts exam → inspects JSON confirming no `isCorrect` → submits → views score, history, leaderboard (`Pending`)
-- Student attempts second submission → rejected (`409 Conflict` / `400 Bad Request`) (`Pending`)
+Ready-to-import collection: [`docs/ExamEase-Postman-Collection.json`](../docs/ExamEase-Postman-Collection.json) (enable Cookie Jar to retain `JSESSIONID`).
 
-## 4. Docker Persistence & Health Verification (Milestone 6)
+- Run against live MySQL 8 instance or Docker Compose stack once deployed (`Pending`).
 
-- `docker images` and `docker ps` outputs captured (`Pending`)
-- MySQL named volume persistence: create exam/user → `docker compose down` + `docker compose up -d` → data still present (`Pending`)
-- Bridge network connectivity: backend reaches MySQL via hostname `mysql` (`Pending`)
-- Container health checks report `(healthy)` (`Pending`)
+## 4. Docker Persistence & Health Verification (Pending Docker Desktop)
+
+- `docker images` and `docker ps` showing `(healthy)` (`Pending`)
+- Named MySQL volume (`mysql_data`) persistence after `docker compose down` + `up -d` (`Pending`)
+- Bridge network DNS connectivity (`jdbc:mysql://mysql:3306/examease`) (`Pending`)

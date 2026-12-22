@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Take Examination – ExamEase</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="/css/styles.css" rel="stylesheet">
+</head>
+<body>
+<header class="exam-header d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div class="d-flex align-items-center gap-3">
+        <span class="brand-mark">E</span>
+        <div>
+            <div class="fw-bold" id="examTitle">Loading Examination...</div>
+            <div class="small text-white-50" id="examSub">Please do not close this window until submitted.</div>
+        </div>
+    </div>
+    <div class="d-flex align-items-center gap-3">
+        <div class="timer-pill" id="timerPill"><i class="bi bi-stopwatch me-2"></i><span id="timerText">--:--</span></div>
+        <button class="btn btn-success fw-semibold px-4" id="headerSubmitBtn" onclick="confirmAndSubmit()">
+            <i class="bi bi-check2-circle me-1"></i>Submit Exam
+        </button>
+    </div>
+</header>
+
+<div class="container py-4">
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="panel-card p-4" id="questionCard">
+                <div class="text-center py-5 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading questions...</div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="panel-card p-4 sticky-top" style="top: 90px;">
+                <h6 class="fw-bold mb-1">Question Navigator</h6>
+                <div class="small text-muted mb-3" id="progressSummary">0 / 0 answered</div>
+                <div class="progress mb-3" style="height: 8px;">
+                    <div class="progress-bar bg-success" id="progressBar" style="width: 0%;"></div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mb-4" id="paletteGrid"></div>
+                <div class="small text-muted d-flex flex-wrap gap-3 border-top pt-3">
+                    <span><span class="badge bg-primary">&nbsp;</span> Current</span>
+                    <span><span class="badge bg-success">&nbsp;</span> Answered</span>
+                    <span><span class="badge bg-light text-dark border">&nbsp;</span> Unanswered</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/js/api.js"></script>
+<script>
+    const attemptId = new URLSearchParams(window.location.search).get('attemptId');
+    let attemptData = null;
+    let currentIndex = 0;
+    let answersMap = {}; // questionId -> selectedOptionId
+    let remainingSeconds = 0;
+    let timerHandle = null;
+    let submitting = false;
+
+    function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        const pad = n => String(n).padStart(2, '0');
+        return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+    }
+
+    function startTimer() {
+        const pill = document.getElementById('timerPill');
+        const txt = document.getElementById('timerText');
+        const tick = () => {
+            txt.textContent = formatTime(remainingSeconds);
+            pill.classList.remove('warning', 'critical');
+            if (remainingSeconds <= 60) pill.classList.add('critical');
+            else if (remainingSeconds <= 300) pill.classList.add('warning');
+
+            if (remainingSeconds <= 0) {
+                clearInterval(timerHandle);
+                EE.toast('Time is up! Submitting your examination automatically...', 'warning');
+                submitNow();
+                return;
+            }
+            remainingSeconds--;
+        };
+        tick();
+        timerHandle = setInterval(tick, 1000);
+    }
+
+    function renderPalette() {
+        const qs = attemptData.questions;
+        const answeredCount = qs.filter(q => answersMap[q.id] !== undefined && answersMap[q.id] !== null).length;
+        document.getElementById('progressSummary').textContent = `${answeredCount} / ${qs.length} answered`;
+        document.getElementById('progressBar').style.width = `${qs.length ? Math.round(answeredCount * 100 / qs.length) : 0}%`;
+
+        document.getElementById('paletteGrid').innerHTML = qs.map((q, idx) => {
+            const cls = idx === currentIndex ? 'current' : (answersMap[q.id] ? 'answered' : '');
+            return `<button class="q-palette-btn ${cls}" onclick="goTo(${idx})">${idx + 1}</button>`;
+        }).join('');
+    }
+
+    function renderQuestion() {
+        const qs = attemptData.questions;
+        const q = qs[currentIndex];
+        const selectedOpt = answersMap[q.id];
+
+        document.getElementById('questionCard').innerHTML = `
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <span class="badge rounded-pill badge-soft-primary px-3 py-2">Question ${currentIndex + 1} of ${qs.length}</span>
+                <span class="badge rounded-pill badge-soft-slate px-3 py-2">${Number(q.marks).toFixed(1)} Marks</span>
+            </div>
+            <h5 class="fw-bold mb-4 lh-base">${EE.escapeHtml(q.questionText)}</h5>
+            <div>
+                ${q.options.map((o, i) => `
+                    <div class="option-choice ${selectedOpt === o.id ? 'selected' : ''}" onclick="selectOption(${q.id}, ${o.id})">
+                        <input class="form-check-input mt-0" type="radio" name="opt_${q.id}" ${selectedOpt === o.id ? 'checked' : ''} readonly>
+                        <span class="fw-semibold text-muted">${String.fromCharCode(65 + i)}.</span>
+                        <span class="flex-grow-1">${EE.escapeHtml(o.optionText)}</span>
+                    </div>
+                `).join('')}
+            </div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 pt-3 border-top">
+                <button class="btn btn-outline-secondary" ${currentIndex === 0 ? 'disabled' : ''} onclick="goTo(${currentIndex - 1})">
+                    <i class="bi bi-arrow-left me-1"></i>Previous
+                </button>
+                <button class="btn btn-link text-muted text-decoration-none small" onclick="clearSelection(${q.id})">Clear Answer</button>
+                ${currentIndex < qs.length - 1
+                    ? `<button class="btn btn-primary px-4" onclick="goTo(${currentIndex + 1})">Next<i class="bi bi-arrow-right ms-1"></i></button>`
+                    : `<button class="btn btn-success px-4 fw-semibold" onclick="confirmAndSubmit()"><i class="bi bi-check2-circle me-1"></i>Finish &amp; Submit</button>`}
+            </div>`;
+        renderPalette();
+    }
+
+    function goTo(idx) {
+        currentIndex = idx;
+        renderQuestion();
+    }
+
+    async function selectOption(questionId, optionId) {
+        answersMap[questionId] = optionId;
+        renderQuestion();
+        try {
+            await EE.put(`/api/attempts/${attemptId}/answer`, { questionId, selectedOptionId: optionId });
+        } catch (err) {
+            if (err.status === 410 || err.status === 409) {
+                clearInterval(timerHandle);
+                EE.toast(err.message, 'warning');
+                window.location.href = `/student/history.html?attemptId=${attemptId}`;
+            }
+        }
+    }
+
+    async function clearSelection(questionId) {
+        delete answersMap[questionId];
+        renderQuestion();
+        try {
+            await EE.put(`/api/attempts/${attemptId}/answer`, { questionId, selectedOptionId: null });
+        } catch (_) {}
+    }
+
+    async function confirmAndSubmit() {
+        const total = attemptData.questions.length;
+        const answered = Object.values(answersMap).filter(v => v !== null && v !== undefined).length;
+        const msg = answered < total
+            ? `You have answered ${answered} of ${total} questions (${total - answered} unanswered). Submit now?`
+            : `All ${total} questions answered! Ready to submit your examination?`;
+        const ok = await EE.confirm('Submit Examination', msg, 'Submit Now', 'btn-success');
+        if (ok) submitNow();
+    }
+
+    async function submitNow() {
+        if (submitting) return;
+        submitting = true;
+        clearInterval(timerHandle);
+        document.getElementById('headerSubmitBtn').disabled = true;
+
+        const answers = Object.entries(answersMap).map(([qId, oId]) => ({
+            questionId: Number(qId),
+            selectedOptionId: oId
+        }));
+        try {
+            await EE.post(`/api/attempts/${attemptId}/submit`, { answers });
+            EE.toast('Examination submitted and evaluated!', 'success');
+            window.location.href = `/student/history.html?attemptId=${attemptId}`;
+        } catch (err) {
+            EE.toast(err.message, 'danger');
+            window.location.href = '/student/history.html';
+        }
+    }
+
+    (async () => {
+        if (!attemptId) { window.location.href = '/student/dashboard.html'; return; }
+        const user = await EE.requireAuth(['ROLE_STUDENT']);
+        if (!user) return;
+        try {
+            attemptData = await EE.get(`/api/attempts/${attemptId}`);
+            document.getElementById('examTitle').textContent = attemptData.examTitle;
+            document.getElementById('examSub').textContent = `${attemptData.questions.length} MCQs • ${Number(attemptData.totalMarks).toFixed(1)} Total Marks`;
+            attemptData.savedAnswers.forEach(a => { answersMap[a.questionId] = a.selectedOptionId; });
+            remainingSeconds = attemptData.remainingSeconds;
+            renderQuestion();
+            startTimer();
+        } catch (err) {
+            EE.toast(err.message, 'danger');
+            setTimeout(() => { window.location.href = '/student/dashboard.html'; }, 1200);
+        }
+    })();
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+{
+  "info": {
+    "name": "ExamEase REST API Collection",
+    "description": "Postman collection for ExamEase (24BECSE533). Enable Cookie Jar in Postman to maintain JSESSIONID across requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "examId", "value": "1" },
+    { "key": "attemptId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Health & Public",
+      "item": [
+        { "name": "Actuator Health", "request": { "method": "GET", "url": "{{baseUrl}}/actuator/health" } },
+        { "name": "Public Platform Info", "request": { "method": "GET", "url": "{{baseUrl}}/api/public/platform-info" } }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Register Student",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Priya Nair\",\n  \"email\": \"priya@college.edu\",\n  \"password\": \"StudentPass123!\",\n  \"role\": \"STUDENT\"\n}" },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Register Teacher",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Prof. Sharma\",\n  \"email\": \"sharma@college.edu\",\n  \"password\": \"TeacherPass123!\",\n  \"role\": \"TEACHER\"\n}" },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"priya@college.edu\",\n  \"password\": \"StudentPass123!\"\n}" },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        { "name": "Current User (/me)", "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/me" } },
+        { "name": "Logout", "request": { "method": "POST", "url": "{{baseUrl}}/api/auth/logout" } }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        { "name": "Platform Stats", "request": { "method": "GET", "url": "{{baseUrl}}/api/admin/stats" } },
+        { "name": "List Users", "request": { "method": "GET", "url": "{{baseUrl}}/api/admin/users?page=0&size=10" } },
+        {
+          "name": "Deactivate User",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"active\": false }" },
+            "url": "{{baseUrl}}/api/admin/users/2/status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Teacher – Exams & Questions",
+      "item": [
+        {
+          "name": "Create Exam",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"DevOps Quiz 1\",\n  \"description\": \"Git, Actions & Docker\",\n  \"instructions\": \"No negative marking.\",\n  \"durationMinutes\": 20,\n  \"startTime\": \"2026-12-01T09:00:00\",\n  \"endTime\": \"2026-12-31T23:59:00\"\n}" },
+            "url": "{{baseUrl}}/api/exams"
+          }
+        },
+        { "name": "My Exams", "request": { "method": "GET", "url": "{{baseUrl}}/api/exams/teacher" } },
+        {
+          "name": "Add MCQ Question",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"questionText\": \"Which file defines a GitHub Actions workflow?\",\n  \"marks\": 2.0,\n  \"options\": [\n    { \"optionText\": \".github/workflows/ci.yml\", \"correct\": true },\n    { \"optionText\": \"Jenkinsfile\", \"correct\": false }\n  ]\n}" },
+            "url": "{{baseUrl}}/api/exams/{{examId}}/questions"
+          }
+        },
+        {
+          "name": "Publish Exam",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"published\": true }" },
+            "url": "{{baseUrl}}/api/exams/{{examId}}/availability"
+          }
+        },
+        { "name": "Exam Results", "request": { "method": "GET", "url": "{{baseUrl}}/api/results/exam/{{examId}}" } }
+      ]
+    },
+    {
+      "name": "Student – Attempt & Results",
+      "item": [
+        { "name": "Available Exams", "request": { "method": "GET", "url": "{{baseUrl}}/api/exams/available" } },
+        { "name": "Start Attempt", "request": { "method": "POST", "url": "{{baseUrl}}/api/attempts/exams/{{examId}}/start" } },
+        {
+          "name": "Submit Attempt",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"answers\": [\n    { \"questionId\": 1, \"selectedOptionId\": 1 }\n  ]\n}" },
+            "url": "{{baseUrl}}/api/attempts/{{attemptId}}/submit"
+          }
+        },
+        { "name": "My History", "request": { "method": "GET", "url": "{{baseUrl}}/api/results/my-history" } },
+        { "name": "Leaderboard", "request": { "method": "GET", "url": "{{baseUrl}}/api/results/leaderboard" } }
+      ]
+    }
+  ]
+}
