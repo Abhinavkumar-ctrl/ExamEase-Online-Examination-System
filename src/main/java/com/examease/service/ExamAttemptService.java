@@ -1,6 +1,7 @@
 package com.examease.service;
 
 import com.examease.dto.AttemptDtos.*;
+import com.examease.dto.QuestionDtos.StudentOptionDto;
 import com.examease.dto.QuestionDtos.StudentQuestionDto;
 import com.examease.dto.ResultDtos.ResultResponse;
 import com.examease.entity.*;
@@ -11,7 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 
 @Service
 public class ExamAttemptService {
@@ -213,10 +217,26 @@ public class ExamAttemptService {
 
     private AttemptViewResponse buildAttemptView(ExamAttempt attempt) {
         Exam exam = attempt.getExam();
-        List<StudentQuestionDto> sanitizedQuestions = questionRepository
-            .findByExamIdOrderByDisplayOrderAscIdAsc(exam.getId()).stream()
-            .map(questionService::toStudentDto)
-            .toList();
+        long seed = attempt.getId() != null ? attempt.getId() : System.nanoTime();
+        Random random = new Random(seed);
+
+        List<StudentQuestionDto> sanitizedQuestions = new ArrayList<>(
+            questionRepository.findByExamIdOrderByDisplayOrderAscIdAsc(exam.getId()).stream()
+                .map(questionService::toStudentDto)
+                .map(q -> {
+                    List<StudentOptionDto> shuffledOptions = new ArrayList<>(q.options());
+                    Collections.shuffle(shuffledOptions, random);
+                    return new StudentQuestionDto(
+                        q.id(),
+                        q.questionText(),
+                        q.marks(),
+                        q.displayOrder(),
+                        shuffledOptions
+                    );
+                })
+                .toList()
+        );
+        Collections.shuffle(sanitizedQuestions, random);
 
         List<SavedAnswerDto> saved = answerRepository.findByAttemptId(attempt.getId()).stream()
             .filter(sa -> sa.getSelectedOption() != null)
