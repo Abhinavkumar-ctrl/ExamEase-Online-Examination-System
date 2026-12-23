@@ -1,7 +1,9 @@
 package com.examease.controller;
 
+import com.examease.dto.AuthDtos.ChangePasswordRequest;
 import com.examease.dto.AuthDtos.LoginRequest;
 import com.examease.dto.AuthDtos.RegisterRequest;
+import com.examease.dto.AuthDtos.UpdateProfileRequest;
 import com.examease.dto.AuthDtos.UserDto;
 import com.examease.security.SecurityUtils;
 import com.examease.service.AuthService;
@@ -45,5 +47,16 @@ public class AuthController {
     @GetMapping("/me")
     public ResponseEntity<UserDto> currentUser() {
         return ResponseEntity.ok(authService.getCurrentUserProfile(SecurityUtils.getCurrentUserId()));
+    }
+
+    @PutMapping("/me")
+    public ResponseEntity<UserDto> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
+        return ResponseEntity.ok(authService.updateProfile(SecurityUtils.getCurrentUserId(), request));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<Map<String, String>> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        authService.changePassword(SecurityUtils.getCurrentUserId(), request);
+        return ResponseEntity.ok(Map.of("message", "Password updated successfully."));
     }
 }
