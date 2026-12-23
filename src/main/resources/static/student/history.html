@@ -55,7 +55,7 @@
                 <div class="table-responsive">
                     <table class="table align-middle mb-0">
                         <thead>
-                            <tr><th>Examination</th><th>Evaluated On</th><th>Score</th><th>Percentage</th><th>Breakdown</th><th>Grade</th><th>Status</th></tr>
+                            <tr><th>Examination</th><th>Evaluated On</th><th>Score</th><th>Percentage</th><th>Breakdown</th><th>Grade</th><th>Status</th><th>Certificate</th></tr>
                         </thead>
                         <tbody id="historyTbody"></tbody>
                     </table>
@@ -70,6 +70,53 @@
 <script src="/js/api.js"></script>
 <script>
     const focusAttemptId = new URLSearchParams(window.location.search).get('attemptId');
+
+    function downloadScorecard(index) {
+        const r = (window._historyItems || [])[index];
+        if (!r) return;
+        const studentName = document.getElementById('sidebarUserName').textContent || 'Student';
+        const win = window.open('', '_blank', 'width=850,height=650');
+        if (!win) {
+            EE.toast('Please allow pop-ups to download the PDF scorecard.', 'warning');
+            return;
+        }
+        win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Scorecard - ${EE.escapeHtml(r.examTitle)}</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 40px; color: #1e293b; }
+  .card { border: 3px solid #1d4ed8; border-radius: 12px; padding: 36px; max-width: 720px; margin: 0 auto; }
+  .title { font-size: 28px; font-weight: bold; color: #1d4ed8; margin-bottom: 4px; }
+  .sub { color: #64748b; margin-bottom: 24px; }
+  .row { display: flex; justify-content: space-between; margin: 12px 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; }
+  .label { color: #64748b; }
+  .val { font-weight: bold; }
+  .grade { font-size: 22px; color: #059669; }
+  @media print { .no-print { display: none; } body { margin: 0; } }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="title">ExamEase Scorecard</div>
+    <div class="sub">Official Examination Result Certificate</div>
+    <div class="row"><span class="label">Student Name</span><span class="val">${EE.escapeHtml(studentName)}</span></div>
+    <div class="row"><span class="label">Examination</span><span class="val">${EE.escapeHtml(r.examTitle)}</span></div>
+    <div class="row"><span class="label">Evaluated On</span><span class="val">${EE.formatDateTime(r.evaluatedAt)}</span></div>
+    <div class="row"><span class="label">Score</span><span class="val">${Number(r.scoreObtained).toFixed(1)} / ${Number(r.totalMarks).toFixed(1)}</span></div>
+    <div class="row"><span class="label">Percentage</span><span class="val">${Number(r.percentage).toFixed(1)}%</span></div>
+    <div class="row"><span class="label">Breakdown</span><span class="val">${r.correctCount} Correct / ${r.wrongCount} Wrong / ${r.unansweredCount} Unanswered</span></div>
+    <div class="row"><span class="label">Grade</span><span class="val grade">${EE.escapeHtml(r.grade || 'N/A')}</span></div>
+    <div class="no-print" style="margin-top:24px;text-align:center;">
+      <button onclick="window.print()" style="padding:10px 20px;background:#1d4ed8;color:#fff;border:none;border-radius:6px;cursor:pointer;">Save as PDF / Print</button>
+    </div>
+  </div>
+</body>
+</html>`);
+        win.document.close();
+        win.focus();
+    }
 
     async function load() {
         try {
@@ -98,11 +145,13 @@
             }
 
             if (!history.length) {
-                tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="bi bi-clipboard"></i>You have not completed any examinations yet.</div></td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="bi bi-clipboard"></i>You have not completed any examinations yet.</div></td></tr>';
                 return;
             }
 
-            tbody.innerHTML = history.map(r => `<tr>
+            window._historyItems = history;
+
+            tbody.innerHTML = history.map((r, idx) => `<tr>
                 <td class="fw-semibold">${EE.escapeHtml(r.examTitle)}</td>
                 <td class="small text-muted">${EE.formatDateTime(r.evaluatedAt)}</td>
                 <td class="fw-semibold">${Number(r.scoreObtained).toFixed(1)} / ${Number(r.totalMarks).toFixed(1)}</td>
@@ -114,6 +163,7 @@
                 </td>
                 <td>${EE.gradeBadge(r.grade)}</td>
                 <td><span class="badge rounded-pill ${r.attemptStatus === 'SUBMITTED' ? 'badge-soft-success' : 'badge-soft-danger'}">${r.attemptStatus}</span></td>
+                <td><button class="btn btn-sm btn-outline-primary" onclick="downloadScorecard(${idx})"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button></td>
             </tr>`).join('');
 
             const chronological = [...history].reverse();
