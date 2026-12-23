@@ -41,6 +41,9 @@ public class Exam {
     @Column(nullable = false)
     private boolean published = false;
 
+    @Column(name = "results_visible", nullable = false)
+    private boolean resultsVisible = true;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "teacher_id", nullable = false)
     private User teacher;
@@ -93,6 +96,9 @@ public class Exam {
 
     public boolean isPublished() { return published; }
     public void setPublished(boolean published) { this.published = published; }
+
+    public boolean isResultsVisible() { return resultsVisible; }
+    public void setResultsVisible(boolean resultsVisible) { this.resultsVisible = resultsVisible; }
 
     public User getTeacher() { return teacher; }
     public void setTeacher(User teacher) { this.teacher = teacher; }

@@ -73,6 +73,20 @@ public class ExamController {
         return ResponseEntity.ok(examService.updateAvailability(examId, request.published(), SecurityUtils.getCurrentUserId()));
     }
 
+    @PatchMapping("/{examId}/results-visibility")
+    public ResponseEntity<Map<String, Object>> updateResultsVisibility(@PathVariable Long examId,
+                                                                       @RequestBody Map<String, Boolean> request) {
+        boolean visible = Boolean.TRUE.equals(request.get("resultsVisible"));
+        boolean updated = examService.updateResultsVisibility(examId, visible, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(Map.of("examId", examId, "resultsVisible", updated));
+    }
+
+    @GetMapping("/{examId}/results-visibility")
+    public ResponseEntity<Map<String, Object>> getResultsVisibility(@PathVariable Long examId) {
+        boolean visible = examService.isResultsVisible(examId);
+        return ResponseEntity.ok(Map.of("examId", examId, "resultsVisible", visible));
+    }
+
     @DeleteMapping("/{examId}")
     public ResponseEntity<Map<String, String>> delete(@PathVariable Long examId) {
         examService.deleteExam(examId, SecurityUtils.getCurrentUserId());

@@ -101,6 +101,26 @@ public class AuthService {
         return toUserDto(user);
     }
 
+    @Transactional
+    public UserDto updateProfile(Long userId, UpdateProfileRequest req) {
+        User user = userRepository.findById(userId)
+            .orElseThrow(() -> new ResourceNotFoundException("User not found."));
+        user.setFullName(req.fullName().trim());
+        User saved = userRepository.save(user);
+        return toUserDto(saved);
+    }
+
+    @Transactional
+    public void changePassword(Long userId, ChangePasswordRequest req) {
+        User user = userRepository.findById(userId)
+            .orElseThrow(() -> new ResourceNotFoundException("User not found."));
+        if (!passwordEncoder.matches(req.currentPassword(), user.getPasswordHash())) {
+            throw new BadRequestException("Current password is incorrect.");
+        }
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        userRepository.save(user);
+    }
+
     private RoleName resolveAllowedRegistrationRole(String requestedRole) {
         if (requestedRole == null || requestedRole.isBlank()) {
             return RoleName.ROLE_STUDENT;

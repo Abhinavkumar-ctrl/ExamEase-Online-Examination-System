@@ -12,15 +12,16 @@ ExamEase is a full-stack online examination and quiz management platform built w
 
 <!-- NOTE: The "Project Status" line above is designated for the genuine merge conflict demonstration between Member 1 (feature/authentication) and Member 5 (feature/devops-integration). -->
 
-## Team & Branch Ownership
+## Project Modules & Ownership
 
-| Member | Role | Branch | Primary Responsibilities |
-|---|---|---|---|
-| **Member 1** | Team Lead | `feature/authentication` | Registration, login/logout, RBAC, Admin module & auth tests |
-| **Member 2** | Exam Management | `feature/exam-management` | Exam CRUD, scheduling, availability toggle & exam tests |
-| **Member 3** | Question & Examination | `feature/question-attempt` | MCQ bank, timer UI, answer submission, expiry/duplicate guards & tests |
-| **Member 4** | Results & Analytics | `feature/results-analytics` | Auto-evaluation, scores/percentages, history, leaderboard & tests |
-| **Member 5** | Integration & DevOps | `feature/devops-integration` | MySQL config, integration tests, GitHub Actions, Docker, Compose, Docker Hub & docs |
+The project is organized into four core areas maintained by a team of 4 contributors:
+
+| Area | Scope |
+|---|---|
+| **Authentication & Admin** | Registration, login/logout, profile and password updates, role-based access control, and admin user management |
+| **Exam & Question Management** | Exam creation, scheduling, publishing, score visibility controls, and MCQ question banks |
+| **Student Exam Experience** | Timed exam attempts, question/option randomization, auto-save, expiry guards, and tab-switch warnings |
+| **Results, Analytics & DevOps** | Automated grading, scorecards/PDF export, leaderboards, MySQL/Docker setup, CI/CD, and testing |
 
 ## Implemented Highlights
 
