@@ -144,6 +144,21 @@ public class ExamService {
         examRepository.save(exam);
     }
 
+    @Transactional
+    public boolean updateResultsVisibility(Long examId, boolean resultsVisible, Long teacherId) {
+        Exam exam = getOwnedExam(examId, teacherId);
+        exam.setResultsVisible(resultsVisible);
+        examRepository.save(exam);
+        return exam.isResultsVisible();
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isResultsVisible(Long examId) {
+        Exam exam = examRepository.findById(examId)
+            .orElseThrow(() -> new ResourceNotFoundException("Exam not found with ID: " + examId));
+        return exam.isResultsVisible();
+    }
+
     public Exam getOwnedExam(Long examId, Long teacherId) {
         Exam exam = examRepository.findById(examId)
             .orElseThrow(() -> new ResourceNotFoundException("Exam not found with ID: " + examId));
