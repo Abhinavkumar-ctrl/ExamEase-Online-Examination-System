@@ -38,6 +38,7 @@
                 </div>
             </div>
             <div class="d-flex gap-2">
+                <button class="btn btn-outline-primary btn-sm" id="genCodeBtn" onclick="generateAccessCode()"><i class="bi bi-key me-1"></i>Generate Code</button>
                 <button class="btn btn-outline-success btn-sm" id="publishBtn" onclick="togglePublish()"><i class="bi bi-send-check me-1"></i>Publish</button>
                 <button class="btn btn-primary btn-sm" onclick="openQuestionModal()"><i class="bi bi-plus-lg me-1"></i>Add MCQ</button>
             </div>
@@ -135,7 +136,10 @@
             examData = await EE.get(`/api/exams/${examId}`);
             questionsCache = await EE.get(`/api/exams/${examId}/questions`);
             document.getElementById('examTitle').textContent = examData.title;
-            document.getElementById('examMeta').textContent = `${questionsCache.length} questions • ${Number(examData.totalMarks).toFixed(1)} total marks • ${examData.published ? 'Published' : 'Draft'}`;
+            const codeInfo = examData.requiresAccessCode && examData.accessCode
+                ? `Access Code: ${examData.accessCode}`
+                : 'Open Access (No Code)';
+            document.getElementById('examMeta').textContent = `${questionsCache.length} questions • ${Number(examData.totalMarks).toFixed(1)} total marks • ${examData.published ? 'Published' : 'Draft'} • ${codeInfo}`;
             const pBtn = document.getElementById('publishBtn');
             pBtn.innerHTML = examData.published ? '<i class="bi bi-eye-slash me-1"></i>Unpublish' : '<i class="bi bi-send-check me-1"></i>Publish';
             pBtn.className = `btn btn-sm ${examData.published ? 'btn-outline-warning' : 'btn-outline-success'}`;
@@ -188,6 +192,14 @@
         try {
             await EE.patch(`/api/exams/${examId}/availability`, { published: !examData.published });
             EE.toast(!examData.published ? 'Exam published!' : 'Exam unpublished.');
+            loadAll();
+        } catch (err) { EE.toast(err.message, 'danger'); }
+    }
+
+    async function generateAccessCode() {
+        try {
+            const updated = await EE.post(`/api/exams/${examId}/access-code/generate`);
+            EE.toast(`Generated access code: ${updated.accessCode}`, 'success');
             loadAll();
         } catch (err) { EE.toast(err.message, 'danger'); }
     }

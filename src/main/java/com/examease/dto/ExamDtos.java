@@ -31,12 +31,34 @@ public final class ExamDtos {
         @NotNull(message = "End time is required")
         LocalDateTime endTime,
 
-        Boolean published
-    ) {}
+        Boolean published,
+
+        @Size(max = 32, message = "Access code cannot exceed 32 characters")
+        String accessCode
+    ) {
+        public ExamRequest(String title,
+                           String description,
+                           String instructions,
+                           Integer durationMinutes,
+                           LocalDateTime startTime,
+                           LocalDateTime endTime,
+                           Boolean published) {
+            this(title, description, instructions, durationMinutes, startTime, endTime, published, null);
+        }
+    }
 
     public record AvailabilityRequest(
         @NotNull(message = "Published flag is required")
         Boolean published
+    ) {}
+
+    public record AccessCodeRequest(
+        @Size(max = 32, message = "Access code cannot exceed 32 characters")
+        String accessCode
+    ) {}
+
+    public record GeneratedAccessCodeResponse(
+        String accessCode
     ) {}
 
     public record ExamResponse(
@@ -49,6 +71,8 @@ public final class ExamDtos {
         LocalDateTime endTime,
         BigDecimal totalMarks,
         boolean published,
+        boolean requiresAccessCode,
+        String accessCode,
         int questionCount,
         long attemptCount,
         Long teacherId,

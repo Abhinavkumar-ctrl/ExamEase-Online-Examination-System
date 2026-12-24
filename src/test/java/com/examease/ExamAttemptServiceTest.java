@@ -1,13 +1,17 @@
 package com.examease;
 
 import com.examease.dto.AttemptDtos.AttemptViewResponse;
+import com.examease.dto.AttemptDtos.FlagQuestionResponse;
+import com.examease.dto.AttemptDtos.FlaggedQuestionsResponse;
 import com.examease.dto.AttemptDtos.SubmitAnswerItem;
 import com.examease.dto.AttemptDtos.SubmitAttemptRequest;
 import com.examease.dto.QuestionDtos.StudentOptionDto;
 import com.examease.dto.QuestionDtos.StudentQuestionDto;
 import com.examease.dto.ResultDtos.ResultResponse;
 import com.examease.entity.*;
+import com.examease.exception.BadRequestException;
 import com.examease.exception.DuplicateSubmissionException;
+import com.examease.exception.ForbiddenOperationException;
 import com.examease.repository.*;
 import com.examease.service.ExamAttemptService;
 import com.examease.service.QuestionService;
@@ -146,5 +150,140 @@ class ExamAttemptServiceTest {
         assertEquals(AttemptStatus.SUBMITTED, attempt.getStatus());
         assertEquals(new BigDecimal("100.00"), actual.percentage());
         assertEquals("A+", actual.grade());
+    }
+
+    @Test
+    void startAttempt_withAccessCode_rejectsMissingOrWrongAndAllowsValid() {
+        Exam exam = new Exam();
+        exam.setId(2L);
+        exam.setTitle("Protected Quiz");
+        exam.setDurationMinutes(20);
+        exam.setStartTime(LocalDateTime.now().minusMinutes(5));
+        exam.setEndTime(LocalDateTime.now().plusHours(1));
+        exam.setPublished(true);
+        exam.setAccessCode("EXM-9999");
+
+        User student = new User();
+        student.setId(5L);
+        Question q = new Question();
+        q.setId(12L);
+
+        when(examRepository.findById(2L)).thenReturn(Optional.of(exam));
+
+        assertThrows(BadRequestException.class, () -> attemptService.startAttempt(2L, null, 5L));
+        assertThrows(BadRequestException.class, () -> attemptService.startAttempt(2L, "   ", 5L));
+        assertThrows(ForbiddenOperationException.class, () -> attemptService.startAttempt(2L, "WRONG", 5L));
+
+        when(attemptRepository.findByStudentIdAndExamId(5L, 2L)).thenReturn(Optional.empty());
+        when(questionRepository.findByExamIdOrderByDisplayOrderAscIdAsc(2L)).thenReturn(List.of(q));
+        when(userRepository.findById(5L)).thenReturn(Optional.of(student));
+        when(attemptRepository.save(any(ExamAttempt.class))).thenAnswer(inv -> {
+            ExamAttempt a = inv.getArgument(0);
+            a.setId(400L);
+            return a;
+        });
+        when(questionService.toStudentDto(q)).thenReturn(
+            new StudentQuestionDto(12L, "Q?", new BigDecimal("2.00"), 1, List.of(new StudentOptionDto(1L, "A")))
+        );
+        when(answerRepository.findByAttemptId(400L)).thenReturn(List.of());
+
+        AttemptViewResponse ok = attemptService.startAttempt(2L, " EXM-9999 ", 5L);
+        assertEquals(400L, ok.attemptId());
+        assertTrue(ok.flaggedQuestionIds().isEmpty());
+    }
+
+    @Test
+    void toggleQuestionFlag_preservesSelectedOptionAndTracksCount() {
+        User student = new User();
+        student.setId(5L);
+        Exam exam = new Exam();
+        exam.setId(1L);
+        Question q = new Question();
+        q.setId(10L);
+        q.setExam(exam);
+
+        Option selectedOpt = new Option();
+        selectedOpt.setId(101L);
+
+        ExamAttempt attempt = new ExamAttempt();
+        attempt.setId(300L);
+        attempt.setStudent(student);
+        attempt.setExam(exam);
+        attempt.setDeadlineAt(LocalDateTime.now().plusMinutes(15));
+        attempt.setStatus(AttemptStatus.IN_PROGRESS);
+
+        StudentAnswer existingAnswer = new StudentAnswer();
+        existingAnswer.setAttempt(attempt);
+        existingAnswer.setQuestion(q);
+        existingAnswer.setSelectedOption(selectedOpt);
+        existingAnswer.setFlagged(false);
+
+        when(attemptRepository.findById(300L)).thenReturn(Optional.of(attempt));
+        when(questionRepository.findById(10L)).thenReturn(Optional.of(q));
+        when(answerRepository.findByAttemptIdAndQuestionId(300L, 10L)).thenReturn(Optional.of(existingAnswer));
+        when(answerRepository.save(any(StudentAnswer.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(answerRepository.findByAttemptId(300L)).thenReturn(List.of(existingAnswer));
+
+        FlagQuestionResponse flaggedRes = attemptService.toggleQuestionFlag(300L, 10L, true, 5L);
+        assertTrue(flaggedRes.flagged());
+        assertEquals(1, flaggedRes.flaggedCount());
+        assertSame(selectedOpt, existingAnswer.getSelectedOption());
+
+        FlagQuestionResponse unflaggedRes = attemptService.toggleQuestionFlag(300L, 10L, false, 5L);
+        assertFalse(unflaggedRes.flagged());
+        assertEquals(0, unflaggedRes.flaggedCount());
+        assertSame(selectedOpt, existingAnswer.getSelectedOption());
+    }
+
+    @Test
+    void toggleQuestionFlag_afterSubmission_throwsDuplicateSubmission() {
+        User student = new User();
+        student.setId(5L);
+        ExamAttempt attempt = new ExamAttempt();
+        attempt.setId(300L);
+        attempt.setStudent(student);
+        attempt.setStatus(AttemptStatus.SUBMITTED);
+
+        when(attemptRepository.findById(300L)).thenReturn(Optional.of(attempt));
+
+        assertThrows(DuplicateSubmissionException.class,
+            () -> attemptService.toggleQuestionFlag(300L, 10L, true, 5L));
+    }
+
+    @Test
+    void getFlaggedQuestions_returnsOnlyFlaggedIdsInAttemptOrder() {
+        User student = new User();
+        student.setId(5L);
+        Exam exam = new Exam();
+        exam.setId(1L);
+
+        Question q1 = new Question();
+        q1.setId(10L);
+        q1.setExam(exam);
+        Question q2 = new Question();
+        q2.setId(20L);
+        q2.setExam(exam);
+
+        ExamAttempt attempt = new ExamAttempt();
+        attempt.setId(300L);
+        attempt.setStudent(student);
+        attempt.setExam(exam);
+
+        StudentAnswer a1 = new StudentAnswer();
+        a1.setQuestion(q1);
+        a1.setFlagged(false);
+        StudentAnswer a2 = new StudentAnswer();
+        a2.setQuestion(q2);
+        a2.setFlagged(true);
+
+        when(attemptRepository.findById(300L)).thenReturn(Optional.of(attempt));
+        when(questionRepository.findByExamIdOrderByDisplayOrderAscIdAsc(1L)).thenReturn(List.of(q1, q2));
+        when(questionService.toStudentDto(q1)).thenReturn(new StudentQuestionDto(10L, "Q1", BigDecimal.ONE, 1, List.of()));
+        when(questionService.toStudentDto(q2)).thenReturn(new StudentQuestionDto(20L, "Q2", BigDecimal.ONE, 2, List.of()));
+        when(answerRepository.findByAttemptId(300L)).thenReturn(List.of(a1, a2));
+
+        FlaggedQuestionsResponse res = attemptService.getFlaggedQuestions(300L, 5L);
+        assertEquals(1, res.flaggedCount());
+        assertEquals(List.of(20L), res.flaggedQuestionIds());
     }
 }

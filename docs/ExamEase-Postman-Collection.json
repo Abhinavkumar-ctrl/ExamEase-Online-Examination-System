@@ -98,6 +98,22 @@
             "url": "{{baseUrl}}/api/exams/{{examId}}/availability"
           }
         },
+        {
+          "name": "Generate Exam Access Code",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/exams/{{examId}}/access-code/generate"
+          }
+        },
+        {
+          "name": "Set Exam Access Code",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"accessCode\": \"DEVOPS-2026\" }" },
+            "url": "{{baseUrl}}/api/exams/{{examId}}/access-code"
+          }
+        },
         { "name": "Exam Results", "request": { "method": "GET", "url": "{{baseUrl}}/api/results/exam/{{examId}}" } }
       ]
     },
@@ -105,7 +121,28 @@
       "name": "Student – Attempt & Results",
       "item": [
         { "name": "Available Exams", "request": { "method": "GET", "url": "{{baseUrl}}/api/exams/available" } },
-        { "name": "Start Attempt", "request": { "method": "POST", "url": "{{baseUrl}}/api/attempts/exams/{{examId}}/start" } },
+        {
+          "name": "Start Attempt",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"accessCode\": \"DEVOPS-2026\"\n}" },
+            "url": "{{baseUrl}}/api/attempts/exams/{{examId}}/start"
+          }
+        },
+        {
+          "name": "Flag Question",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"flagged\": true }" },
+            "url": "{{baseUrl}}/api/attempts/{{attemptId}}/questions/1/flag"
+          }
+        },
+        {
+          "name": "Get Flagged Questions",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/attempts/{{attemptId}}/flagged" }
+        },
         {
           "name": "Submit Attempt",
           "request": {

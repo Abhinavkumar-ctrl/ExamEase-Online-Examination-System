@@ -1,8 +1,10 @@
 package com.examease.controller;
 
+import com.examease.dto.ExamDtos.AccessCodeRequest;
 import com.examease.dto.ExamDtos.AvailabilityRequest;
 import com.examease.dto.ExamDtos.ExamRequest;
 import com.examease.dto.ExamDtos.ExamResponse;
+import com.examease.dto.ExamDtos.GeneratedAccessCodeResponse;
 import com.examease.dto.PageResponse;
 import com.examease.security.SecurityUtils;
 import com.examease.service.ExamService;
@@ -71,6 +73,22 @@ public class ExamController {
     public ResponseEntity<ExamResponse> availability(@PathVariable Long examId,
                                                      @Valid @RequestBody AvailabilityRequest request) {
         return ResponseEntity.ok(examService.updateAvailability(examId, request.published(), SecurityUtils.getCurrentUserId()));
+    }
+
+    @GetMapping("/access-code/generate")
+    public ResponseEntity<GeneratedAccessCodeResponse> generateAccessCodePreview() {
+        return ResponseEntity.ok(new GeneratedAccessCodeResponse(examService.generateUniqueAccessCode()));
+    }
+
+    @PostMapping("/{examId}/access-code/generate")
+    public ResponseEntity<ExamResponse> generateAndAssignAccessCode(@PathVariable Long examId) {
+        return ResponseEntity.ok(examService.generateAndAssignAccessCode(examId, SecurityUtils.getCurrentUserId()));
+    }
+
+    @PatchMapping("/{examId}/access-code")
+    public ResponseEntity<ExamResponse> updateAccessCode(@PathVariable Long examId,
+                                                         @Valid @RequestBody AccessCodeRequest request) {
+        return ResponseEntity.ok(examService.updateAccessCode(examId, request.accessCode(), SecurityUtils.getCurrentUserId()));
     }
 
     @PatchMapping("/{examId}/results-visibility")
