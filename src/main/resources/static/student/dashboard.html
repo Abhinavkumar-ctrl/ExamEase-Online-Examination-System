@@ -64,6 +64,14 @@
       <div class="modal-body">
         <div class="d-flex flex-wrap gap-2 mb-3" id="instBadges"></div>
         <div class="bg-light border rounded-3 p-3 small" style="white-space: pre-wrap;" id="instText"></div>
+        <div id="accessCodeGroup" class="mt-3 d-none">
+            <label class="form-label fw-semibold small" for="examAccessCodeInput">
+                <i class="bi bi-key-fill me-1 text-primary"></i>Exam Access Code *
+            </label>
+            <input type="text" class="form-control font-monospace" id="examAccessCodeInput"
+                   placeholder="Enter the access code provided by your teacher" autocomplete="off">
+            <div class="small text-danger mt-1 d-none" id="accessCodeError"></div>
+        </div>
         <div class="alert alert-warning small mt-3 mb-0">
             <i class="bi bi-exclamation-triangle-fill me-1"></i>
             Once you click <strong>Start Examination</strong>, your server-side countdown timer begins immediately. Duplicate attempts are not allowed.
@@ -131,7 +139,10 @@
                 return `<div class="col-md-6 col-xl-4">
                     <div class="feature-card d-flex flex-column">
                         <div class="d-flex justify-content-between align-items-start mb-2">
-                            <span class="badge rounded-pill ${winBadge}">${e.windowStatus}</span>
+                            <div class="d-flex flex-wrap gap-1">
+                                <span class="badge rounded-pill ${winBadge}">${e.windowStatus}</span>
+                                ${e.requiresAccessCode ? '<span class="badge rounded-pill badge-soft-primary"><i class="bi bi-lock-fill me-1"></i>Access Code</span>' : ''}
+                            </div>
                             <span class="small text-muted fw-semibold"><i class="bi bi-clock me-1"></i>${e.durationMinutes} min</span>
                         </div>
                         <h5 class="fw-bold mb-1">${EE.escapeHtml(e.title)}</h5>
@@ -163,21 +174,71 @@
         document.getElementById('instBadges').innerHTML = `
             <span class="badge rounded-pill badge-soft-primary"><i class="bi bi-clock me-1"></i>${exam.durationMinutes} mins</span>
             <span class="badge rounded-pill badge-soft-slate"><i class="bi bi-list-check me-1"></i>${exam.questionCount} questions</span>
-            <span class="badge rounded-pill badge-soft-success"><i class="bi bi-star me-1"></i>${Number(exam.totalMarks).toFixed(1)} marks</span>`;
+            <span class="badge rounded-pill badge-soft-success"><i class="bi bi-star me-1"></i>${Number(exam.totalMarks).toFixed(1)} marks</span>
+            ${exam.requiresAccessCode ? '<span class="badge rounded-pill badge-soft-warning"><i class="bi bi-lock-fill me-1"></i>Passcode Required</span>' : ''}`;
         document.getElementById('instText').textContent = exam.instructions || '1. Answer all multiple-choice questions.\n2. Submit before the timer ends.\n3. No negative marking unless specified.';
+
+        const acGroup = document.getElementById('accessCodeGroup');
+        const acInput = document.getElementById('examAccessCodeInput');
+        const acErr = document.getElementById('accessCodeError');
+        acInput.value = '';
+        acInput.classList.remove('is-invalid');
+        acErr.textContent = '';
+        acErr.classList.add('d-none');
+        acGroup.classList.toggle('d-none', !exam.requiresAccessCode);
+
         instModal.show();
+        if (exam.requiresAccessCode) {
+            setTimeout(() => acInput.focus(), 250);
+        }
     }
+
+    document.getElementById('examAccessCodeInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            document.getElementById('startExamBtn').click();
+        }
+    });
 
     document.getElementById('startExamBtn').addEventListener('click', async () => {
         if (!selectedExamId) return;
+        const exam = examsCache.find(e => e.id === selectedExamId);
         const btn = document.getElementById('startExamBtn');
+        const acInput = document.getElementById('examAccessCodeInput');
+        const acErr = document.getElementById('accessCodeError');
+        const accessCode = acInput.value.trim();
+
+        acInput.classList.remove('is-invalid');
+        acErr.classList.add('d-none');
+        acErr.textContent = '';
+
+        if (exam && exam.requiresAccessCode && !accessCode) {
+            const msg = 'Please enter the exam access code to start.';
+            acInput.classList.add('is-invalid');
+            acErr.textContent = msg;
+            acErr.classList.remove('d-none');
+            EE.toast(msg, 'warning');
+            acInput.focus();
+            return;
+        }
+
         btn.disabled = true;
         try {
-            const attempt = await EE.post(`/api/attempts/exams/${selectedExamId}/start`);
+            const payload = (exam && exam.requiresAccessCode) ? { accessCode } : {};
+            const attempt = await EE.post(`/api/attempts/exams/${selectedExamId}/start`, payload);
+            EE.toast('Examination started! Good luck.', 'success');
             window.location.href = `/student/take-exam.html?attemptId=${attempt.attemptId}`;
         } catch (err) {
             EE.toast(err.message, 'danger');
             btn.disabled = false;
+            if (exam && exam.requiresAccessCode && (err.status === 400 || err.status === 403)) {
+                acInput.classList.add('is-invalid');
+                acErr.textContent = err.message;
+                acErr.classList.remove('d-none');
+                acInput.focus();
+                acInput.select();
+                return;
+            }
             instModal.hide();
             loadData(0);
         }

@@ -43,6 +43,8 @@ erDiagram
         datetime end_time
         decimal total_marks
         boolean published
+        boolean results_visible
+        varchar access_code UK
         bigint teacher_id FK
         datetime created_at
         datetime updated_at
@@ -74,6 +76,7 @@ erDiagram
         bigint attempt_id FK
         bigint question_id FK
         bigint selected_option_id FK
+        boolean flagged
     }
     RESULT {
         bigint id PK
@@ -104,7 +107,7 @@ erDiagram
 | `roles` | `id` | — | `name` (`ROLE_ADMIN`, `ROLE_TEACHER`, `ROLE_STUDENT`) | Unique on `name` |
 | `users` | `id` | — | `email` | `idx_users_email`, `idx_users_active` |
 | `user_roles` | `(user_id, role_id)` | `user_id → users.id`, `role_id → roles.id` | Composite PK | PK index |
-| `exams` | `id` | `teacher_id → users.id` | — | `idx_exams_teacher`, `idx_exams_published_window` |
+| `exams` | `id` | `teacher_id → users.id` | `access_code` (nullable unique) | `idx_exams_teacher`, `idx_exams_published_window` |
 | `questions` | `id` | `exam_id → exams.id` (CASCADE) | — | `idx_questions_exam` |
 | `options` | `id` | `question_id → questions.id` (CASCADE) | — | `idx_options_question` |
 | `exam_attempts` | `id` | `student_id → users.id`, `exam_id → exams.id` | `uk_attempt_student_exam (student_id, exam_id)` | `idx_attempts_exam`, `idx_attempts_status` |

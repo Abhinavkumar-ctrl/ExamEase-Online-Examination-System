@@ -277,6 +277,7 @@ body {
 .option-choice.selected { border-color: var(--ee-primary); background: var(--ee-primary-soft); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12); }
 
 .q-palette-btn {
+    position: relative;
     width: 40px;
     height: 40px;
     border-radius: 10px;
@@ -290,6 +291,35 @@ body {
 }
 .q-palette-btn.answered { background: #d1fae5; border-color: #10b981; color: #065f46; }
 .q-palette-btn.current { background: var(--ee-primary); border-color: var(--ee-primary); color: #fff; }
+.q-palette-btn.flagged {
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+.q-palette-btn.flagged::after {
+    content: "";
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #f59e0b;
+    border: 2px solid #fff;
+}
+.q-palette-btn.flagged:not(.answered):not(.current) {
+    background: #fffbeb;
+    color: #b45309;
+}
+.question-card-flagged {
+    border-left: 4px solid #f59e0b;
+}
+.flagged-review-item {
+    border: 1px solid var(--ee-border);
+    border-left: 4px solid #f59e0b;
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+    background: #fff;
+}
 
 /* Leaderboard podium */
 .podium-card {

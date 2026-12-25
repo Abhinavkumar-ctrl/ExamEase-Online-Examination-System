@@ -10,12 +10,16 @@ import com.examease.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class ExamAttemptService {
@@ -51,12 +55,19 @@ public class ExamAttemptService {
 
     @Transactional
     public AttemptViewResponse startAttempt(Long examId, Long studentId) {
+        return startAttempt(examId, null, studentId);
+    }
+
+    @Transactional
+    public AttemptViewResponse startAttempt(Long examId, String accessCode, Long studentId) {
         Exam exam = examRepository.findById(examId)
             .orElseThrow(() -> new ResourceNotFoundException("Exam not found."));
 
         if (!exam.isPublished()) {
             throw new ForbiddenOperationException("This examination is not published.");
         }
+
+        validateAccessCodeIfRequired(exam, accessCode);
 
         // Resume if an active attempt already exists; block if already submitted/expired
         var existingOpt = attemptRepository.findByStudentIdAndExamId(studentId, examId);
@@ -125,6 +136,51 @@ public class ExamAttemptService {
         }
         upsertAnswer(attempt, item);
         return new SavedAnswerDto(item.questionId(), item.selectedOptionId());
+    }
+
+    @Transactional
+    public FlagQuestionResponse toggleQuestionFlag(Long attemptId, Long questionId, boolean flagged, Long studentId) {
+        ExamAttempt attempt = getOwnedAttempt(attemptId, studentId);
+        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
+            throw new DuplicateSubmissionException("Cannot modify question flags after submission.");
+        }
+        if (LocalDateTime.now().isAfter(attempt.getDeadlineAt().plusSeconds(GRACE_SECONDS))) {
+            finalizeExpiredAttempt(attempt);
+            throw new ExamExpiredException("Examination time has expired.");
+        }
+        Question question = questionRepository.findById(questionId)
+            .filter(q -> q.getExam().getId().equals(attempt.getExam().getId()))
+            .orElseThrow(() -> new BadRequestException("Question does not belong to this examination."));
+
+        StudentAnswer answer = answerRepository.findByAttemptIdAndQuestionId(attempt.getId(), question.getId())
+            .orElseGet(() -> {
+                StudentAnswer sa = new StudentAnswer();
+                sa.setAttempt(attempt);
+                sa.setQuestion(question);
+                return sa;
+            });
+        answer.setFlagged(flagged);
+        answerRepository.save(answer);
+
+        int flaggedCount = (int) answerRepository.findByAttemptId(attempt.getId()).stream()
+            .filter(StudentAnswer::isFlagged)
+            .count();
+        return new FlagQuestionResponse(attempt.getId(), question.getId(), answer.isFlagged(), flaggedCount);
+    }
+
+    @Transactional(readOnly = true)
+    public FlaggedQuestionsResponse getFlaggedQuestions(Long attemptId, Long studentId) {
+        ExamAttempt attempt = getOwnedAttempt(attemptId, studentId);
+        List<StudentQuestionDto> orderedQuestions = buildShuffledQuestions(attempt);
+        Set<Long> flaggedSet = answerRepository.findByAttemptId(attempt.getId()).stream()
+            .filter(StudentAnswer::isFlagged)
+            .map(sa -> sa.getQuestion().getId())
+            .collect(Collectors.toSet());
+        List<Long> orderedFlaggedIds = orderedQuestions.stream()
+            .map(StudentQuestionDto::id)
+            .filter(flaggedSet::contains)
+            .toList();
+        return new FlaggedQuestionsResponse(attempt.getId(), orderedFlaggedIds, orderedFlaggedIds.size());
     }
 
     @Transactional
@@ -217,30 +273,21 @@ public class ExamAttemptService {
 
     private AttemptViewResponse buildAttemptView(ExamAttempt attempt) {
         Exam exam = attempt.getExam();
-        long seed = attempt.getId() != null ? attempt.getId() : System.nanoTime();
-        Random random = new Random(seed);
+        List<StudentQuestionDto> sanitizedQuestions = buildShuffledQuestions(attempt);
 
-        List<StudentQuestionDto> sanitizedQuestions = new ArrayList<>(
-            questionRepository.findByExamIdOrderByDisplayOrderAscIdAsc(exam.getId()).stream()
-                .map(questionService::toStudentDto)
-                .map(q -> {
-                    List<StudentOptionDto> shuffledOptions = new ArrayList<>(q.options());
-                    Collections.shuffle(shuffledOptions, random);
-                    return new StudentQuestionDto(
-                        q.id(),
-                        q.questionText(),
-                        q.marks(),
-                        q.displayOrder(),
-                        shuffledOptions
-                    );
-                })
-                .toList()
-        );
-        Collections.shuffle(sanitizedQuestions, random);
-
-        List<SavedAnswerDto> saved = answerRepository.findByAttemptId(attempt.getId()).stream()
+        List<StudentAnswer> allAnswers = answerRepository.findByAttemptId(attempt.getId());
+        List<SavedAnswerDto> saved = allAnswers.stream()
             .filter(sa -> sa.getSelectedOption() != null)
             .map(sa -> new SavedAnswerDto(sa.getQuestion().getId(), sa.getSelectedOption().getId()))
+            .toList();
+
+        Set<Long> flaggedSet = allAnswers.stream()
+            .filter(StudentAnswer::isFlagged)
+            .map(sa -> sa.getQuestion().getId())
+            .collect(Collectors.toSet());
+        List<Long> flaggedQuestionIds = sanitizedQuestions.stream()
+            .map(StudentQuestionDto::id)
+            .filter(flaggedSet::contains)
             .toList();
 
         long remaining = Math.max(0, Duration.between(LocalDateTime.now(), attempt.getDeadlineAt()).getSeconds());
@@ -257,8 +304,48 @@ public class ExamAttemptService {
             remaining,
             attempt.getStatus().name(),
             sanitizedQuestions,
-            saved
+            saved,
+            flaggedQuestionIds
         );
+    }
+
+    private List<StudentQuestionDto> buildShuffledQuestions(ExamAttempt attempt) {
+        long seed = attempt.getId() != null ? attempt.getId() : System.nanoTime();
+        Random random = new Random(seed);
+
+        List<StudentQuestionDto> sanitizedQuestions = new ArrayList<>(
+            questionRepository.findByExamIdOrderByDisplayOrderAscIdAsc(attempt.getExam().getId()).stream()
+                .map(questionService::toStudentDto)
+                .map(q -> {
+                    List<StudentOptionDto> shuffledOptions = new ArrayList<>(q.options());
+                    Collections.shuffle(shuffledOptions, random);
+                    return new StudentQuestionDto(
+                        q.id(),
+                        q.questionText(),
+                        q.marks(),
+                        q.displayOrder(),
+                        shuffledOptions
+                    );
+                })
+                .toList()
+        );
+        Collections.shuffle(sanitizedQuestions, random);
+        return sanitizedQuestions;
+    }
+
+    private void validateAccessCodeIfRequired(Exam exam, String providedCode) {
+        String expected = exam.getAccessCode();
+        if (expected == null || expected.isBlank()) {
+            return;
+        }
+        if (providedCode == null || providedCode.isBlank()) {
+            throw new BadRequestException("Access code is required to start this examination.");
+        }
+        byte[] expectedBytes = expected.trim().getBytes(StandardCharsets.UTF_8);
+        byte[] actualBytes = providedCode.trim().getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(expectedBytes, actualBytes)) {
+            throw new ForbiddenOperationException("Invalid exam access code. Please verify the code with your teacher.");
+        }
     }
 
     private ExamAttempt getOwnedAttempt(Long attemptId, Long studentId) {

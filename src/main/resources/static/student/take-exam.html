@@ -37,20 +37,74 @@
         </div>
         <div class="col-lg-4">
             <div class="panel-card p-4 sticky-top" style="top: 90px;">
-                <h6 class="fw-bold mb-1">Question Navigator</h6>
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <h6 class="fw-bold mb-0">Question Navigator</h6>
+                    <span class="badge rounded-pill badge-soft-warning" id="flaggedCountBadge">
+                        <i class="bi bi-bookmark-fill me-1"></i><span id="flaggedCountText">0</span> Flagged
+                    </span>
+                </div>
                 <div class="small text-muted mb-3" id="progressSummary">0 / 0 answered</div>
                 <div class="progress mb-3" style="height: 8px;">
                     <div class="progress-bar bg-success" id="progressBar" style="width: 0%;"></div>
                 </div>
-                <div class="d-flex flex-wrap gap-2 mb-4" id="paletteGrid"></div>
+                <div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Question filter">
+                    <button type="button" class="btn btn-primary" id="filterAllBtn" onclick="setPaletteFilter('all')">All Questions</button>
+                    <button type="button" class="btn btn-outline-warning text-dark" id="filterFlaggedBtn" onclick="setPaletteFilter('flagged')">
+                        <i class="bi bi-bookmark-fill me-1"></i>Flagged (<span id="filterFlaggedNum">0</span>)
+                    </button>
+                </div>
+                <div class="d-flex gap-2 mb-3">
+                    <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" id="prevFlaggedBtn" onclick="navigateFlagged(-1)" disabled>
+                        <i class="bi bi-chevron-left"></i> Prev Flagged
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" id="nextFlaggedBtn" onclick="navigateFlagged(1)" disabled>
+                        Next Flagged <i class="bi bi-chevron-right"></i>
+                    </button>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mb-3" id="paletteGrid"></div>
+                <button type="button" class="btn btn-outline-warning text-dark btn-sm w-100 fw-semibold mb-3" id="reviewFlaggedBtn" onclick="openReviewModal('review')">
+                    <i class="bi bi-journal-bookmark me-1"></i>Review Flagged Questions (<span id="reviewBtnCount">0</span>)
+                </button>
                 <div class="small text-muted d-flex flex-wrap gap-3 border-top pt-3">
                     <span><span class="badge bg-primary">&nbsp;</span> Current</span>
                     <span><span class="badge bg-success">&nbsp;</span> Answered</span>
+                    <span><span class="badge bg-warning text-dark">&nbsp;</span> Flagged</span>
                     <span><span class="badge bg-light text-dark border">&nbsp;</span> Unanswered</span>
                 </div>
             </div>
         </div>
     </div>
+</div>
+
+<!-- Review Flagged Questions & Final Submission Modal -->
+<div class="modal fade" id="reviewModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header border-bottom">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="reviewModalTitle">Review Flagged Questions</h5>
+          <div class="small text-muted" id="reviewModalSubtitle">Check bookmarked questions before final submission</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-3" id="reviewSummaryStats"></div>
+        <div id="reviewAlertBox"></div>
+        <div id="reviewFlaggedList" class="d-flex flex-column gap-2"></div>
+      </div>
+      <div class="modal-footer border-top justify-content-between">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Back to Exam</button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-warning text-dark fw-semibold d-none" id="jumpFirstFlaggedBtn" onclick="jumpToFirstFlagged()">
+            <i class="bi bi-bookmark-fill me-1"></i>Review First Flagged
+          </button>
+          <button type="button" class="btn btn-success fw-semibold px-4" id="confirmSubmitModalBtn" onclick="submitFromReviewModal()">
+            <i class="bi bi-check2-circle me-1"></i>Submit Exam Now
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
@@ -60,6 +114,10 @@
     let attemptData = null;
     let currentIndex = 0;
     let answersMap = {}; // questionId -> selectedOptionId
+    let flaggedSet = new Set(); // Set<questionId>
+    let paletteFilter = 'all'; // 'all' | 'flagged'
+    let reviewModal = null;
+    let reviewModalMode = 'review'; // 'review' | 'submit'
     let remainingSeconds = 0;
     let timerHandle = null;
     let submitting = false;
@@ -120,15 +178,68 @@
         timerHandle = setInterval(tick, 1000);
     }
 
+    function getFlaggedIndices() {
+        if (!attemptData || !attemptData.questions) return [];
+        const indices = [];
+        attemptData.questions.forEach((q, idx) => {
+            if (flaggedSet.has(q.id)) indices.push(idx);
+        });
+        return indices;
+    }
+
+    function setPaletteFilter(mode) {
+        paletteFilter = mode;
+        renderPalette();
+    }
+
+    function navigateFlagged(direction) {
+        const flaggedIndices = getFlaggedIndices();
+        if (!flaggedIndices.length) return;
+        if (direction > 0) {
+            const next = flaggedIndices.find(idx => idx > currentIndex);
+            goTo(next !== undefined ? next : flaggedIndices[0]);
+        } else {
+            const prevCandidates = flaggedIndices.filter(idx => idx < currentIndex);
+            const prev = prevCandidates.length ? prevCandidates[prevCandidates.length - 1] : flaggedIndices[flaggedIndices.length - 1];
+            goTo(prev);
+        }
+    }
+
     function renderPalette() {
         const qs = attemptData.questions;
         const answeredCount = qs.filter(q => answersMap[q.id] !== undefined && answersMap[q.id] !== null).length;
-        document.getElementById('progressSummary').textContent = `${answeredCount} / ${qs.length} answered`;
-        document.getElementById('progressBar').style.width = `${qs.length ? Math.round(answeredCount * 100 / qs.length) : 0}%`;
+        const flaggedCount = getFlaggedIndices().length;
 
-        document.getElementById('paletteGrid').innerHTML = qs.map((q, idx) => {
-            const cls = idx === currentIndex ? 'current' : (answersMap[q.id] ? 'answered' : '');
-            return `<button class="q-palette-btn ${cls}" onclick="goTo(${idx})">${idx + 1}</button>`;
+        document.getElementById('progressSummary').textContent = `${answeredCount} / ${qs.length} answered • ${flaggedCount} flagged`;
+        document.getElementById('progressBar').style.width = `${qs.length ? Math.round(answeredCount * 100 / qs.length) : 0}%`;
+        document.getElementById('flaggedCountText').textContent = String(flaggedCount);
+        document.getElementById('filterFlaggedNum').textContent = String(flaggedCount);
+        document.getElementById('reviewBtnCount').textContent = String(flaggedCount);
+
+        const allBtn = document.getElementById('filterAllBtn');
+        const flgBtn = document.getElementById('filterFlaggedBtn');
+        allBtn.className = paletteFilter === 'all' ? 'btn btn-primary' : 'btn btn-outline-primary';
+        flgBtn.className = paletteFilter === 'flagged' ? 'btn btn-warning text-dark fw-semibold' : 'btn btn-outline-warning text-dark';
+
+        document.getElementById('prevFlaggedBtn').disabled = flaggedCount === 0;
+        document.getElementById('nextFlaggedBtn').disabled = flaggedCount === 0;
+
+        const items = qs
+            .map((q, idx) => ({ q, idx }))
+            .filter(item => paletteFilter === 'all' || flaggedSet.has(item.q.id));
+
+        const grid = document.getElementById('paletteGrid');
+        if (!items.length) {
+            grid.innerHTML = '<div class="small text-muted py-2">No questions are currently flagged.</div>';
+            return;
+        }
+        grid.innerHTML = items.map(({ q, idx }) => {
+            const classes = ['q-palette-btn'];
+            if (idx === currentIndex) classes.push('current');
+            if (answersMap[q.id] !== undefined && answersMap[q.id] !== null) classes.push('answered');
+            if (flaggedSet.has(q.id)) classes.push('flagged');
+            const label = flaggedSet.has(q.id) ? `Question ${idx + 1} (Flagged)` : `Question ${idx + 1}`;
+            return `<button type="button" class="${classes.join(' ')}" title="${label}" onclick="goTo(${idx})">${idx + 1}</button>`;
         }).join('');
     }
 
@@ -136,11 +247,25 @@
         const qs = attemptData.questions;
         const q = qs[currentIndex];
         const selectedOpt = answersMap[q.id];
+        const isFlagged = flaggedSet.has(q.id);
 
-        document.getElementById('questionCard').innerHTML = `
-            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
-                <span class="badge rounded-pill badge-soft-primary px-3 py-2">Question ${currentIndex + 1} of ${qs.length}</span>
-                <span class="badge rounded-pill badge-soft-slate px-3 py-2">${Number(q.marks).toFixed(1)} Marks</span>
+        const cardEl = document.getElementById('questionCard');
+        cardEl.classList.toggle('question-card-flagged', isFlagged);
+        cardEl.innerHTML = `
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge rounded-pill badge-soft-primary px-3 py-2">Question ${currentIndex + 1} of ${qs.length}</span>
+                    ${isFlagged ? '<span class="badge rounded-pill badge-soft-warning px-3 py-2"><i class="bi bi-bookmark-fill me-1"></i>Flagged for Review</span>' : ''}
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge rounded-pill badge-soft-slate px-3 py-2">${Number(q.marks).toFixed(1)} Marks</span>
+                    <button type="button"
+                            class="btn btn-sm ${isFlagged ? 'btn-warning text-dark fw-semibold' : 'btn-outline-warning text-dark'}"
+                            id="flagQuestionBtn"
+                            onclick="toggleFlag(${q.id})">
+                        <i class="bi ${isFlagged ? 'bi-bookmark-fill' : 'bi-bookmark'} me-1"></i>${isFlagged ? 'Remove Flag' : 'Flag Question'}
+                    </button>
+                </div>
             </div>
             <h5 class="fw-bold mb-4 lh-base">${EE.escapeHtml(q.questionText)}</h5>
             <div>
@@ -169,6 +294,38 @@
         renderQuestion();
     }
 
+    async function toggleFlag(questionId, fromModal = false) {
+        const nextFlagged = !flaggedSet.has(questionId);
+        if (nextFlagged) flaggedSet.add(questionId);
+        else flaggedSet.delete(questionId);
+
+        renderQuestion();
+        if (fromModal) renderReviewModalBody();
+
+        try {
+            const res = await EE.put(`/api/attempts/${attemptId}/questions/${questionId}/flag`, { flagged: nextFlagged });
+            if (res.flagged) flaggedSet.add(questionId);
+            else flaggedSet.delete(questionId);
+            renderQuestion();
+            if (fromModal) renderReviewModalBody();
+            EE.toast(nextFlagged ? 'Question flagged for review.' : 'Flag removed from question.', 'info');
+        } catch (err) {
+            if (err.status === 410 || err.status === 409) {
+                clearInterval(timerHandle);
+                if (reviewModal) reviewModal.hide();
+                EE.toast(err.message, 'warning');
+                window.location.href = `/student/history.html?attemptId=${attemptId}`;
+                return;
+            }
+            // Revert optimistic UI update on unexpected error
+            if (nextFlagged) flaggedSet.delete(questionId);
+            else flaggedSet.add(questionId);
+            renderQuestion();
+            if (fromModal) renderReviewModalBody();
+            EE.toast(err.message || 'Could not update bookmark.', 'danger');
+        }
+    }
+
     async function selectOption(questionId, optionId) {
         answersMap[questionId] = optionId;
         renderQuestion();
@@ -191,14 +348,108 @@
         } catch (_) {}
     }
 
-    async function confirmAndSubmit() {
-        const total = attemptData.questions.length;
-        const answered = Object.values(answersMap).filter(v => v !== null && v !== undefined).length;
-        const msg = answered < total
-            ? `You have answered ${answered} of ${total} questions (${total - answered} unanswered). Submit now?`
-            : `All ${total} questions answered! Ready to submit your examination?`;
-        const ok = await EE.confirm('Submit Examination', msg, 'Submit Now', 'btn-success');
-        if (ok) submitNow();
+    function renderReviewModalBody() {
+        const qs = attemptData.questions;
+        const total = qs.length;
+        const answered = qs.filter(q => answersMap[q.id] !== undefined && answersMap[q.id] !== null).length;
+        const unanswered = total - answered;
+        const flaggedIndices = getFlaggedIndices();
+
+        document.getElementById('reviewModalTitle').textContent =
+            reviewModalMode === 'submit' ? 'Review Before Final Submission' : 'Review Flagged Questions';
+        document.getElementById('reviewModalSubtitle').textContent =
+            reviewModalMode === 'submit'
+                ? 'Verify your flagged and unanswered questions before submitting your attempt.'
+                : 'Jump directly to any flagged question or remove flags once reviewed.';
+
+        document.getElementById('reviewSummaryStats').innerHTML = `
+            <div class="col-4"><div class="border rounded-3 p-2 text-center bg-light">
+                <div class="fw-bold fs-5 text-success">${answered} / ${total}</div>
+                <div class="small text-muted">Answered</div>
+            </div></div>
+            <div class="col-4"><div class="border rounded-3 p-2 text-center bg-light">
+                <div class="fw-bold fs-5 ${unanswered > 0 ? 'text-danger' : 'text-secondary'}">${unanswered}</div>
+                <div class="small text-muted">Unanswered</div>
+            </div></div>
+            <div class="col-4"><div class="border rounded-3 p-2 text-center bg-light">
+                <div class="fw-bold fs-5 text-warning">${flaggedIndices.length}</div>
+                <div class="small text-muted">Flagged</div>
+            </div></div>`;
+
+        const alertBox = document.getElementById('reviewAlertBox');
+        if (flaggedIndices.length > 0) {
+            alertBox.innerHTML = `<div class="alert alert-warning small mb-3">
+                <i class="bi bi-bookmark-fill me-1"></i>
+                You have <strong>${flaggedIndices.length}</strong> flagged question(s) marked for review. You can jump to any of them below or remove their flag before submitting.
+            </div>`;
+        } else if (unanswered > 0 && reviewModalMode === 'submit') {
+            alertBox.innerHTML = `<div class="alert alert-info small mb-3">
+                <i class="bi bi-info-circle-fill me-1"></i>
+                You have <strong>${unanswered}</strong> unanswered question(s) and no flagged questions. Ready to submit?
+            </div>`;
+        } else {
+            alertBox.innerHTML = `<div class="alert alert-success small mb-3">
+                <i class="bi bi-check-circle-fill me-1"></i>
+                All questions are reviewed and no flagged questions remain.
+            </div>`;
+        }
+
+        const listEl = document.getElementById('reviewFlaggedList');
+        if (!flaggedIndices.length) {
+            listEl.innerHTML = '<div class="text-center text-muted small py-3 border rounded-3 bg-light">No questions are currently flagged for review.</div>';
+        } else {
+            listEl.innerHTML = flaggedIndices.map(idx => {
+                const q = qs[idx];
+                const isAns = answersMap[q.id] !== undefined && answersMap[q.id] !== null;
+                return `<div class="flagged-review-item d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div class="flex-grow-1" style="min-width: 220px;">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge rounded-pill badge-soft-primary">Q${idx + 1}</span>
+                            <span class="badge rounded-pill ${isAns ? 'badge-soft-success' : 'badge-soft-danger'}">${isAns ? 'Answered' : 'Unanswered'}</span>
+                            <span class="small text-muted">${Number(q.marks).toFixed(1)} Marks</span>
+                        </div>
+                        <div class="small fw-semibold text-dark">${EE.escapeHtml(q.questionText)}</div>
+                    </div>
+                    <div class="d-flex gap-2 text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleFlag(${q.id}, true)">
+                            <i class="bi bi-bookmark-dash me-1"></i>Unflag
+                        </button>
+                        <button type="button" class="btn btn-sm btn-primary" onclick="jumpFromReview(${idx})">
+                            <i class="bi bi-arrow-right-circle me-1"></i>Review
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        document.getElementById('jumpFirstFlaggedBtn').classList.toggle('d-none', flaggedIndices.length === 0);
+        document.getElementById('confirmSubmitModalBtn').classList.toggle('d-none', reviewModalMode !== 'submit');
+    }
+
+    function openReviewModal(mode = 'review') {
+        reviewModalMode = mode;
+        renderReviewModalBody();
+        reviewModal.show();
+    }
+
+    function jumpFromReview(idx) {
+        if (reviewModal) reviewModal.hide();
+        goTo(idx);
+    }
+
+    function jumpToFirstFlagged() {
+        const flaggedIndices = getFlaggedIndices();
+        if (!flaggedIndices.length) return;
+        jumpFromReview(flaggedIndices[0]);
+    }
+
+    function submitFromReviewModal() {
+        if (reviewModal) reviewModal.hide();
+        submitNow();
+    }
+
+    function confirmAndSubmit() {
+        openReviewModal('submit');
     }
 
     async function submitNow() {
@@ -223,6 +474,7 @@
 
     (async () => {
         if (!attemptId) { window.location.href = '/student/dashboard.html'; return; }
+        reviewModal = new bootstrap.Modal(document.getElementById('reviewModal'));
         const user = await EE.requireAuth(['ROLE_STUDENT']);
         if (!user) return;
         try {
@@ -230,6 +482,7 @@
             document.getElementById('examTitle').textContent = attemptData.examTitle;
             document.getElementById('examSub').textContent = `${attemptData.questions.length} MCQs • ${Number(attemptData.totalMarks).toFixed(1)} Total Marks`;
             attemptData.savedAnswers.forEach(a => { answersMap[a.questionId] = a.selectedOptionId; });
+            flaggedSet = new Set(attemptData.flaggedQuestionIds || []);
             remainingSeconds = attemptData.remainingSeconds;
             renderQuestion();
             startTimer();

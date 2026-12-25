@@ -5,6 +5,7 @@ import com.examease.dto.ExamDtos.ExamResponse;
 import com.examease.entity.Exam;
 import com.examease.entity.User;
 import com.examease.exception.BadRequestException;
+import com.examease.exception.ConflictException;
 import com.examease.exception.ForbiddenOperationException;
 import com.examease.repository.ExamAttemptRepository;
 import com.examease.repository.ExamRepository;
@@ -95,5 +96,111 @@ class ExamServiceTest {
         when(questionRepository.countByExamId(50L)).thenReturn(0L);
 
         assertThrows(BadRequestException.class, () -> examService.updateAvailability(50L, true, 7L));
+    }
+
+    @Test
+    void createExam_withValidAccessCode_savesCodeAndExposesForTeacher() {
+        User teacher = new User();
+        teacher.setId(7L);
+        teacher.setFullName("Prof. Sharma");
+
+        LocalDateTime start = LocalDateTime.now().plusHours(1);
+        LocalDateTime end = start.plusDays(1);
+        ExamRequest req = new ExamRequest("Secure Quiz", "desc", "inst", 30, start, end, false, "  SEC-2026  ");
+
+        when(examRepository.existsByAccessCodeIgnoreCase("SEC-2026")).thenReturn(false);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(teacher));
+        when(examRepository.save(any(Exam.class))).thenAnswer(inv -> {
+            Exam e = inv.getArgument(0);
+            e.setId(101L);
+            return e;
+        });
+        when(questionRepository.countByExamId(101L)).thenReturn(0L);
+        when(attemptRepository.countByExamId(101L)).thenReturn(0L);
+
+        ExamResponse res = examService.createExam(req, 7L);
+
+        assertTrue(res.requiresAccessCode());
+        assertEquals("SEC-2026", res.accessCode());
+    }
+
+    @Test
+    void createExam_withDuplicateAccessCode_throwsConflict() {
+        LocalDateTime start = LocalDateTime.now().plusHours(1);
+        LocalDateTime end = start.plusDays(1);
+        ExamRequest req = new ExamRequest("Quiz 2", "desc", "inst", 30, start, end, false, "DUP-CODE");
+
+        when(examRepository.existsByAccessCodeIgnoreCase("DUP-CODE")).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> examService.createExam(req, 7L));
+    }
+
+    @Test
+    void createExam_withTooShortAccessCode_throwsBadRequest() {
+        LocalDateTime start = LocalDateTime.now().plusHours(1);
+        LocalDateTime end = start.plusDays(1);
+        ExamRequest req = new ExamRequest("Quiz 3", "desc", "inst", 30, start, end, false, "AB");
+
+        assertThrows(BadRequestException.class, () -> examService.createExam(req, 7L));
+    }
+
+    @Test
+    void generateAndAssignAccessCode_savesUniqueCodeForOwner() {
+        User owner = new User();
+        owner.setId(7L);
+        owner.setFullName("Prof. Sharma");
+
+        Exam exam = new Exam();
+        exam.setId(55L);
+        exam.setTitle("Cloud Exam");
+        exam.setDurationMinutes(30);
+        exam.setStartTime(LocalDateTime.now().minusMinutes(5));
+        exam.setEndTime(LocalDateTime.now().plusHours(2));
+        exam.setTeacher(owner);
+
+        when(examRepository.findById(55L)).thenReturn(Optional.of(exam));
+        when(examRepository.existsByAccessCodeIgnoreCase(any())).thenReturn(false);
+        when(examRepository.save(any(Exam.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(questionRepository.countByExamId(55L)).thenReturn(2L);
+        when(attemptRepository.countByExamId(55L)).thenReturn(0L);
+
+        ExamResponse res = examService.generateAndAssignAccessCode(55L, 7L);
+
+        assertTrue(res.requiresAccessCode());
+        assertNotNull(res.accessCode());
+        assertTrue(res.accessCode().startsWith("EXM-"));
+        assertEquals(10, res.accessCode().length());
+    }
+
+    @Test
+    void updateAccessCode_blankClearsCodeAndStudentViewNeverLeaksCode() {
+        User owner = new User();
+        owner.setId(7L);
+        owner.setFullName("Prof. Sharma");
+
+        Exam exam = new Exam();
+        exam.setId(56L);
+        exam.setTitle("Protected Exam");
+        exam.setDurationMinutes(20);
+        exam.setStartTime(LocalDateTime.now().minusMinutes(5));
+        exam.setEndTime(LocalDateTime.now().plusHours(1));
+        exam.setPublished(true);
+        exam.setAccessCode("SECRET-99");
+        exam.setTeacher(owner);
+
+        when(questionRepository.countByExamId(56L)).thenReturn(1L);
+        when(attemptRepository.countByExamId(56L)).thenReturn(0L);
+        when(attemptRepository.findByStudentIdAndExamId(22L, 56L)).thenReturn(Optional.empty());
+
+        ExamResponse studentView = examService.toResponse(exam, 22L, false);
+        assertTrue(studentView.requiresAccessCode());
+        assertNull(studentView.accessCode());
+
+        when(examRepository.findById(56L)).thenReturn(Optional.of(exam));
+        when(examRepository.save(any(Exam.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ExamResponse cleared = examService.updateAccessCode(56L, "   ", 7L);
+        assertFalse(cleared.requiresAccessCode());
+        assertNull(cleared.accessCode());
     }
 }
