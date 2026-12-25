@@ -138,7 +138,7 @@ public class ExamAttemptService {
         return new SavedAnswerDto(item.questionId(), item.selectedOptionId());
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ExamExpiredException.class)
     public FlagQuestionResponse toggleQuestionFlag(Long attemptId, Long questionId, boolean flagged, Long studentId) {
         ExamAttempt attempt = getOwnedAttempt(attemptId, studentId);
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
@@ -162,9 +162,7 @@ public class ExamAttemptService {
         answer.setFlagged(flagged);
         answerRepository.save(answer);
 
-        int flaggedCount = (int) answerRepository.findByAttemptId(attempt.getId()).stream()
-            .filter(StudentAnswer::isFlagged)
-            .count();
+        int flaggedCount = (int) answerRepository.countByAttemptIdAndFlaggedTrue(attempt.getId());
         return new FlagQuestionResponse(attempt.getId(), question.getId(), answer.isFlagged(), flaggedCount);
     }
 

@@ -189,6 +189,13 @@
 
     function setPaletteFilter(mode) {
         paletteFilter = mode;
+        if (mode === 'flagged' && attemptData && attemptData.questions.length) {
+            const flaggedIndices = getFlaggedIndices();
+            if (flaggedIndices.length && !flaggedSet.has(attemptData.questions[currentIndex].id)) {
+                goTo(flaggedIndices[0]);
+                return;
+            }
+        }
         renderPalette();
     }
 
@@ -230,7 +237,12 @@
 
         const grid = document.getElementById('paletteGrid');
         if (!items.length) {
-            grid.innerHTML = '<div class="small text-muted py-2">No questions are currently flagged.</div>';
+            grid.innerHTML = paletteFilter === 'flagged'
+                ? `<div class="small text-muted py-2 d-flex justify-content-between align-items-center w-100">
+                       <span>No questions are currently flagged.</span>
+                       <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" onclick="setPaletteFilter('all')">Show all</button>
+                   </div>`
+                : '<div class="small text-muted py-2">No questions available.</div>';
             return;
         }
         grid.innerHTML = items.map(({ q, idx }) => {
