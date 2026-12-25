@@ -1,5 +1,9 @@
 package com.examease;
 
+import com.examease.entity.AttemptStatus;
+import com.examease.entity.ExamAttempt;
+import com.examease.repository.ExamAttemptRepository;
+import com.examease.repository.ResultRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -32,6 +36,8 @@ class ExamEaseIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private ExamAttemptRepository examAttemptRepository;
+    @Autowired private ResultRepository resultRepository;
 
     @Test
     void actuatorHealth_returnsUp() throws Exception {
@@ -389,6 +395,40 @@ class ExamEaseIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"flagged\": false}"))
             .andExpect(status().isConflict());
+    }
+
+    @Test
+    void questionBookmarking_whenExpired_persistsExpiredStatusAndResultWithoutRollback() throws Exception {
+        registerUser("Prof. Expired Flag", "teacher.expflag@test.local", "TeacherPass123!", "TEACHER");
+        registerUser("Student Expired Flag", "student.expflag@test.local", "StudentPass123!", "STUDENT");
+
+        MockHttpSession teacher = loginAndGetSession("teacher.expflag@test.local", "TeacherPass123!");
+        MockHttpSession student = loginAndGetSession("student.expflag@test.local", "StudentPass123!");
+
+        long examId = createExamWithQuestionAndPublish(teacher, "Expired Flag Exam", null);
+
+        MvcResult startRes = mockMvc.perform(post("/api/attempts/exams/" + examId + "/start")
+                .session(student))
+            .andExpect(status().isCreated())
+            .andReturn();
+        JsonNode startJson = objectMapper.readTree(startRes.getResponse().getContentAsString());
+        long attemptId = startJson.get("attemptId").asLong();
+        long questionId = startJson.get("questions").get(0).get("id").asLong();
+
+        ExamAttempt attempt = examAttemptRepository.findById(attemptId).orElseThrow();
+        attempt.setDeadlineAt(LocalDateTime.now().minusSeconds(45));
+        examAttemptRepository.save(attempt);
+
+        mockMvc.perform(put("/api/attempts/" + attemptId + "/questions/" + questionId + "/flag")
+                .session(student)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"flagged\": true}"))
+            .andExpect(status().isGone());
+
+        ExamAttempt updated = examAttemptRepository.findById(attemptId).orElseThrow();
+        assertEquals(AttemptStatus.EXPIRED, updated.getStatus());
+        assertNotNull(updated.getSubmittedAt());
+        assertTrue(resultRepository.findByAttemptId(attemptId).isPresent());
     }
 
     private void registerUser(String fullName, String email, String password, String role) throws Exception {

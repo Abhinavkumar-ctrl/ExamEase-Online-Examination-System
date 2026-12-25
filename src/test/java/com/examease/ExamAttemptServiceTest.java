@@ -11,6 +11,7 @@ import com.examease.dto.ResultDtos.ResultResponse;
 import com.examease.entity.*;
 import com.examease.exception.BadRequestException;
 import com.examease.exception.DuplicateSubmissionException;
+import com.examease.exception.ExamExpiredException;
 import com.examease.exception.ForbiddenOperationException;
 import com.examease.repository.*;
 import com.examease.service.ExamAttemptService;
@@ -222,7 +223,7 @@ class ExamAttemptServiceTest {
         when(questionRepository.findById(10L)).thenReturn(Optional.of(q));
         when(answerRepository.findByAttemptIdAndQuestionId(300L, 10L)).thenReturn(Optional.of(existingAnswer));
         when(answerRepository.save(any(StudentAnswer.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(answerRepository.findByAttemptId(300L)).thenReturn(List.of(existingAnswer));
+        when(answerRepository.countByAttemptIdAndFlaggedTrue(300L)).thenReturn(1L, 0L);
 
         FlagQuestionResponse flaggedRes = attemptService.toggleQuestionFlag(300L, 10L, true, 5L);
         assertTrue(flaggedRes.flagged());
@@ -233,6 +234,26 @@ class ExamAttemptServiceTest {
         assertFalse(unflaggedRes.flagged());
         assertEquals(0, unflaggedRes.flaggedCount());
         assertSame(selectedOpt, existingAnswer.getSelectedOption());
+        verify(answerRepository, never()).findByAttemptId(300L);
+    }
+
+    @Test
+    void toggleQuestionFlag_whenExpired_finalizesAttemptAndThrowsExamExpired() {
+        User student = new User();
+        student.setId(5L);
+        ExamAttempt attempt = new ExamAttempt();
+        attempt.setId(300L);
+        attempt.setStudent(student);
+        attempt.setDeadlineAt(LocalDateTime.now().minusSeconds(45));
+        attempt.setStatus(AttemptStatus.IN_PROGRESS);
+
+        when(attemptRepository.findById(300L)).thenReturn(Optional.of(attempt));
+
+        assertThrows(ExamExpiredException.class,
+            () -> attemptService.toggleQuestionFlag(300L, 10L, true, 5L));
+        assertEquals(AttemptStatus.EXPIRED, attempt.getStatus());
+        verify(attemptRepository).save(attempt);
+        verify(resultService).evaluateAttempt(attempt);
     }
 
     @Test
