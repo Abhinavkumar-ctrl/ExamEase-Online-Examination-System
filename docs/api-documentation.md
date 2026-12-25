@@ -44,12 +44,15 @@
 
 | Method | Endpoint | Auth | Request Body / Query | Response |
 |---|---|---|---|---|
-| `POST` | `/api/exams` | `ROLE_TEACHER` | `{ title, description, instructions, durationMinutes, startTime, endTime }` | `201 Created` `ExamResponse` |
+| `POST` | `/api/exams` | `ROLE_TEACHER` | `{ title, description, instructions, durationMinutes, startTime, endTime, accessCode? }` | `201 Created` `ExamResponse` |
 | `GET` | `/api/exams/teacher` | `ROLE_TEACHER` | `?search=&published=&page=0&size=10` | `PageResponse<ExamResponse>` |
-| `GET` | `/api/exams/available` | `ROLE_STUDENT` | `?search=&page=0&size=12` | `PageResponse<ExamResponse>` |
-| `GET` | `/api/exams/{examId}` | Authenticated | — | `ExamResponse` (owner/admin/published student) |
+| `GET` | `/api/exams/available` | `ROLE_STUDENT` | `?search=&page=0&size=12` | `PageResponse<ExamResponse>` (hides `accessCode`) |
+| `GET` | `/api/exams/{examId}` | Authenticated | — | `ExamResponse` (owner/admin/published student; hides `accessCode` for students) |
 | `PUT` | `/api/exams/{examId}` | `ROLE_TEACHER` (owner) | `ExamRequest` | `200 OK` `ExamResponse` |
 | `PATCH` | `/api/exams/{examId}/availability` | `ROLE_TEACHER` (owner) | `{ "published": true }` | `200 OK` `ExamResponse` (`400` if 0 questions) |
+| `GET` | `/api/exams/access-code/generate` | `ROLE_TEACHER` | — | `200 OK` `{ "accessCode": "EXM-XXXXXX" }` |
+| `POST` | `/api/exams/{examId}/access-code/generate` | `ROLE_TEACHER` (owner) | — | `200 OK` `ExamResponse` (assigns unique access code) |
+| `PATCH` | `/api/exams/{examId}/access-code` | `ROLE_TEACHER` (owner) | `{ "accessCode": "..." \| null }` | `200 OK` `ExamResponse` (`409` if duplicate) |
 | `DELETE` | `/api/exams/{examId}` | `ROLE_TEACHER` (owner) | — | `200 OK` `{ "message": "..." }` |
 
 ## 5. Questions (`/api/exams/{examId}/questions`) — `ROLE_TEACHER` (owner) only
@@ -65,9 +68,11 @@
 
 | Method | Endpoint | Auth | Request Body | Response |
 |---|---|---|---|---|
-| `POST` | `/api/attempts/exams/{examId}/start` | `ROLE_STUDENT` | — | `201 Created` `AttemptViewResponse` (NO `correct` field!) |
-| `GET` | `/api/attempts/{attemptId}` | `ROLE_STUDENT` (owner) | — | `AttemptViewResponse` with `remainingSeconds` & saved answers |
+| `POST` | `/api/attempts/exams/{examId}/start` | `ROLE_STUDENT` | `{ accessCode? }` | `201 Created` `AttemptViewResponse` (validates access code if configured; NO `correct` field!) |
+| `GET` | `/api/attempts/{attemptId}` | `ROLE_STUDENT` (owner) | — | `AttemptViewResponse` with `remainingSeconds`, saved answers & `flaggedQuestionIds` |
 | `PUT` | `/api/attempts/{attemptId}/answer` | `ROLE_STUDENT` (owner) | `{ questionId, selectedOptionId }` | `SavedAnswerDto` (`410` if expired) |
+| `PUT` | `/api/attempts/{attemptId}/questions/{questionId}/flag` | `ROLE_STUDENT` (owner) | `{ "flagged": true \| false }` | `FlagQuestionResponse` (`attemptId, questionId, flagged, flaggedCount`) |
+| `GET` | `/api/attempts/{attemptId}/flagged` | `ROLE_STUDENT` (owner) | — | `FlaggedQuestionsResponse` (`attemptId, flaggedQuestionIds, flaggedCount`) |
 | `POST` | `/api/attempts/{attemptId}/submit` | `ROLE_STUDENT` (owner) | `{ answers: [{ questionId, selectedOptionId }] }` | `ResultResponse` (`409` duplicate submit) |
 | `GET` | `/api/attempts/exam/{examId}` | `ROLE_TEACHER` / `ROLE_ADMIN` | — | `List<AttemptSummaryDto>` |
 

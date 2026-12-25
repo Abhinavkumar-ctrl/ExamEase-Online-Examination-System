@@ -69,7 +69,7 @@
                 <div class="table-responsive">
                     <table class="table align-middle mb-0">
                         <thead>
-                            <tr><th>Examination</th><th>Schedule</th><th>Duration / Marks</th><th>Questions</th><th>Attempts</th><th>Status</th><th class="text-end">Actions</th></tr>
+                            <tr><th>Examination</th><th>Schedule</th><th>Duration / Marks</th><th>Access Code</th><th>Questions</th><th>Attempts</th><th>Status</th><th class="text-end">Actions</th></tr>
                         </thead>
                         <tbody id="examsTbody"></tbody>
                     </table>
@@ -106,7 +106,7 @@
             <label class="form-label fw-semibold small">Student Instructions</label>
             <textarea class="form-control" id="exInstructions" rows="3" placeholder="Rules shown to students before starting the timer"></textarea>
           </div>
-          <div class="row g-3">
+          <div class="row g-3 mb-3">
             <div class="col-md-4">
               <label class="form-label fw-semibold small">Duration (minutes) *</label>
               <input type="number" class="form-control" id="exDuration" min="1" max="360" value="30" required>
@@ -120,6 +120,20 @@
               <input type="datetime-local" class="form-control" id="exEnd" required>
             </div>
           </div>
+          <div class="mb-1">
+            <label class="form-label fw-semibold small" for="exAccessCode">Exam Access Code (Optional)</label>
+            <div class="input-group">
+              <span class="input-group-text bg-white"><i class="bi bi-key"></i></span>
+              <input type="text" class="form-control font-monospace" id="exAccessCode" maxlength="32" placeholder="Leave blank for open exam or generate a unique code">
+              <button type="button" class="btn btn-outline-primary" id="generateCodeModalBtn" onclick="generateCodeInModal()">
+                <i class="bi bi-magic me-1"></i>Generate
+              </button>
+              <button type="button" class="btn btn-outline-secondary" onclick="document.getElementById('exAccessCode').value=''" title="Clear access code">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+            <div class="form-text">4–32 characters (letters, numbers, <code>-</code> or <code>_</code>). If set, students must enter this code before starting.</div>
+          </div>
         </div>
         <div class="modal-footer border-top">
           <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
@@ -130,10 +144,50 @@
   </div>
 </div>
 
+<!-- Access Code Management Modal -->
+<div class="modal fade" id="accessCodeModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg">
+      <form id="accessCodeForm">
+        <div class="modal-header border-bottom">
+          <h5 class="modal-title fw-bold"><i class="bi bi-shield-lock me-2 text-primary"></i>Manage Exam Access Code</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="acExamId">
+          <div class="small text-muted mb-3">Exam: <strong id="acExamTitle" class="text-dark"></strong></div>
+          <label class="form-label fw-semibold small" for="acCodeInput">Unique Access Code</label>
+          <div class="input-group mb-2">
+            <input type="text" class="form-control font-monospace" id="acCodeInput" maxlength="32" placeholder="Enter custom code or click Generate">
+            <button type="button" class="btn btn-outline-primary" onclick="generateAndFillAccessCode()">
+              <i class="bi bi-magic me-1"></i>Generate
+            </button>
+            <button type="button" class="btn btn-outline-secondary" onclick="copyInputCode()" title="Copy">
+              <i class="bi bi-clipboard"></i>
+            </button>
+          </div>
+          <div class="form-text mb-3">Leave empty and save to remove the access code requirement (open exam).</div>
+          <div class="alert alert-info small mb-0">
+            <i class="bi bi-info-circle me-1"></i>Share this code only with authorized students. Backend validation prevents starting the exam without it.
+          </div>
+        </div>
+        <div class="modal-footer border-top justify-content-between">
+          <button type="button" class="btn btn-outline-danger btn-sm" id="removeAccessCodeBtn" onclick="clearExamAccessCode()">Remove Code</button>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary px-4">Save Access Code</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="/js/api.js"></script>
 <script>
     let examModal;
+    let accessCodeModal;
     let currentPage = 0;
     let examsCache = [];
 
@@ -144,6 +198,7 @@
         document.getElementById('exDesc').value = exam ? (exam.description || '') : '';
         document.getElementById('exInstructions').value = exam ? (exam.instructions || '') : '1. Read every question carefully.\n2. Timer runs on the server and cannot be paused.\n3. No duplicate submissions allowed.';
         document.getElementById('exDuration').value = exam ? exam.durationMinutes : 30;
+        document.getElementById('exAccessCode').value = exam ? (exam.accessCode || '') : '';
 
         const now = new Date();
         const later = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -151,6 +206,66 @@
         document.getElementById('exStart').value = exam ? EE.toInputDateTime(exam.startTime) : fmt(now);
         document.getElementById('exEnd').value = exam ? EE.toInputDateTime(exam.endTime) : fmt(later);
         examModal.show();
+    }
+
+    async function generateCodeInModal() {
+        try {
+            const res = await EE.get('/api/exams/access-code/generate');
+            document.getElementById('exAccessCode').value = res.accessCode;
+            EE.toast(`Generated unique code: ${res.accessCode}`, 'info');
+        } catch (err) { EE.toast(err.message, 'danger'); }
+    }
+
+    function openAccessCodeModal(id) {
+        const ex = examsCache.find(e => e.id === id);
+        if (!ex) return;
+        document.getElementById('acExamId').value = ex.id;
+        document.getElementById('acExamTitle').textContent = ex.title;
+        document.getElementById('acCodeInput').value = ex.accessCode || '';
+        document.getElementById('removeAccessCodeBtn').disabled = !ex.requiresAccessCode;
+        accessCodeModal.show();
+    }
+
+    async function generateAndFillAccessCode() {
+        try {
+            const res = await EE.get('/api/exams/access-code/generate');
+            document.getElementById('acCodeInput').value = res.accessCode;
+            EE.toast(`Generated unique code: ${res.accessCode}`, 'info');
+        } catch (err) { EE.toast(err.message, 'danger'); }
+    }
+
+    async function copyText(text) {
+        if (!text) return;
+        try {
+            await navigator.clipboard.writeText(text);
+            EE.toast(`Copied access code "${text}" to clipboard.`, 'success');
+        } catch (_) {
+            EE.toast(`Access code: ${text}`, 'info');
+        }
+    }
+
+    function copyInputCode() {
+        const val = document.getElementById('acCodeInput').value.trim();
+        if (!val) return EE.toast('No access code to copy.', 'warning');
+        copyText(val);
+    }
+
+    async function clearExamAccessCode() {
+        const examId = document.getElementById('acExamId').value;
+        try {
+            await EE.patch(`/api/exams/${examId}/access-code`, { accessCode: null });
+            EE.toast('Access code removed. Exam is now open to eligible students.', 'success');
+            accessCodeModal.hide();
+            loadExams(currentPage);
+        } catch (err) { EE.toast(err.message, 'danger'); }
+    }
+
+    async function quickGenerateExamCode(examId) {
+        try {
+            const updated = await EE.post(`/api/exams/${examId}/access-code/generate`);
+            EE.toast(`New access code assigned: ${updated.accessCode}`, 'success');
+            loadExams(currentPage);
+        } catch (err) { EE.toast(err.message, 'danger'); }
     }
 
     function editExamById(id) {
@@ -161,7 +276,7 @@
     async function loadExams(page = 0) {
         currentPage = page;
         const tbody = document.getElementById('examsTbody');
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading exams...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading exams...</td></tr>';
         try {
             const qs = new URLSearchParams({ page, size: 8 });
             const search = document.getElementById('examSearch').value.trim();
@@ -186,31 +301,47 @@
             </div></div>`).join('');
 
             if (!data.content.length) {
-                tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="bi bi-journal-plus"></i>No exams yet. Click "Create Exam" to get started.</div></td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="bi bi-journal-plus"></i>No exams yet. Click "Create Exam" to get started.</div></td></tr>';
             } else {
-                tbody.innerHTML = data.content.map(e => `<tr>
+                tbody.innerHTML = data.content.map(e => {
+                    const codeCell = e.requiresAccessCode && e.accessCode
+                        ? `<div class="d-flex align-items-center gap-1">
+                               <code class="px-2 py-1 rounded bg-light border text-primary fw-semibold">${EE.escapeHtml(e.accessCode)}</code>
+                               <button class="btn btn-sm btn-link p-1 text-secondary" title="Copy access code" onclick="copyText('${EE.escapeHtml(e.accessCode).replace(/'/g, "\\'")}')"><i class="bi bi-clipboard"></i></button>
+                               <button class="btn btn-sm btn-link p-1 text-primary" title="Regenerate unique code" onclick="quickGenerateExamCode(${e.id})"><i class="bi bi-arrow-repeat"></i></button>
+                               <button class="btn btn-sm btn-link p-1 text-dark" title="Edit or remove access code" onclick="openAccessCodeModal(${e.id})"><i class="bi bi-key"></i></button>
+                           </div>`
+                        : `<div class="d-flex align-items-center gap-1">
+                               <span class="badge rounded-pill badge-soft-slate">Open</span>
+                               <button class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size:0.74rem" title="Generate unique access code" onclick="quickGenerateExamCode(${e.id})"><i class="bi bi-magic me-1"></i>Generate</button>
+                               <button class="btn btn-sm btn-link p-1 text-secondary" title="Set custom access code" onclick="openAccessCodeModal(${e.id})"><i class="bi bi-key"></i></button>
+                           </div>`;
+                    return `<tr>
                     <td>
                         <div class="fw-semibold">${EE.escapeHtml(e.title)}</div>
-                        <div class="small text-muted text-truncate" style="max-width:260px">${EE.escapeHtml(e.description || 'No description')}</div>
+                        <div class="small text-muted text-truncate" style="max-width:240px">${EE.escapeHtml(e.description || 'No description')}</div>
                     </td>
                     <td class="small">
                         <div>${EE.formatDateTime(e.startTime)}</div>
                         <div class="text-muted">to ${EE.formatDateTime(e.endTime)}</div>
                     </td>
                     <td class="small"><strong>${e.durationMinutes} min</strong><br><span class="text-muted">${Number(e.totalMarks).toFixed(1)} marks</span></td>
+                    <td>${codeCell}</td>
                     <td><span class="badge rounded-pill badge-soft-slate">${e.questionCount} MCQs</span></td>
                     <td><span class="badge rounded-pill badge-soft-primary">${e.attemptCount}</span></td>
                     <td><span class="badge rounded-pill ${e.published ? 'badge-soft-success' : 'badge-soft-warning'}">${e.published ? 'Published' : 'Draft'}</span></td>
                     <td class="text-end text-nowrap">
                         <a class="btn btn-sm btn-outline-primary" title="Manage Questions" href="/teacher/manage-questions.html?examId=${e.id}"><i class="bi bi-list-check"></i></a>
                         <a class="btn btn-sm btn-outline-info" title="View Results" href="/teacher/exam-results.html?examId=${e.id}"><i class="bi bi-bar-chart"></i></a>
+                        <button class="btn btn-sm btn-outline-secondary" title="Access Code" onclick="openAccessCodeModal(${e.id})"><i class="bi bi-shield-lock"></i></button>
                         <button class="btn btn-sm ${e.published ? 'btn-outline-warning' : 'btn-outline-success'}" title="${e.published ? 'Unpublish' : 'Publish'}" onclick="togglePublish(${e.id}, ${!e.published})">
                             <i class="bi ${e.published ? 'bi-eye-slash' : 'bi-send-check'}"></i>
                         </button>
                         <button class="btn btn-sm btn-outline-secondary" title="Edit" onclick="editExamById(${e.id})"><i class="bi bi-pencil"></i></button>
                         <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="deleteExam(${e.id}, '${EE.escapeHtml(e.title).replace(/'/g, "\\'")}')"><i class="bi bi-trash"></i></button>
                     </td>
-                </tr>`).join('');
+                </tr>`;
+                }).join('');
             }
             document.getElementById('examsPageInfo').textContent = `Showing ${data.content.length} of ${data.totalElements} exams`;
             document.getElementById('examsPagination').innerHTML = `
@@ -228,7 +359,8 @@
             instructions: document.getElementById('exInstructions').value.trim(),
             durationMinutes: parseInt(document.getElementById('exDuration').value, 10),
             startTime: document.getElementById('exStart').value + ':00',
-            endTime: document.getElementById('exEnd').value + ':00'
+            endTime: document.getElementById('exEnd').value + ':00',
+            accessCode: document.getElementById('exAccessCode').value.trim()
         };
         try {
             if (id) {
@@ -243,6 +375,20 @@
                 return;
             }
             examModal.hide();
+            loadExams(currentPage);
+        } catch (err) { EE.toast(err.message, 'danger'); }
+    });
+
+    document.getElementById('accessCodeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const examId = document.getElementById('acExamId').value;
+        const accessCode = document.getElementById('acCodeInput').value.trim();
+        try {
+            const updated = await EE.patch(`/api/exams/${examId}/access-code`, { accessCode: accessCode || null });
+            EE.toast(updated.requiresAccessCode
+                ? `Access code updated to "${updated.accessCode}".`
+                : 'Access code removed. Exam is now open.', 'success');
+            accessCodeModal.hide();
             loadExams(currentPage);
         } catch (err) { EE.toast(err.message, 'danger'); }
     });
@@ -269,6 +415,7 @@
 
     (async () => {
         examModal = new bootstrap.Modal(document.getElementById('examModal'));
+        accessCodeModal = new bootstrap.Modal(document.getElementById('accessCodeModal'));
         const user = await EE.requireAuth(['ROLE_TEACHER']);
         if (user) loadExams(0);
     })();

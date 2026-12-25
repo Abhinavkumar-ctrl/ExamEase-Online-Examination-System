@@ -27,6 +27,9 @@ public class StudentAnswer {
     @JoinColumn(name = "selected_option_id")
     private Option selectedOption;
 
+    @Column(nullable = false)
+    private boolean flagged = false;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -38,4 +41,7 @@ public class StudentAnswer {
 
     public Option getSelectedOption() { return selectedOption; }
     public void setSelectedOption(Option selectedOption) { this.selectedOption = selectedOption; }
+
+    public boolean isFlagged() { return flagged; }
+    public void setFlagged(boolean flagged) { this.flagged = flagged; }
 }

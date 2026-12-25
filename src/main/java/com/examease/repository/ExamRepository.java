@@ -34,4 +34,8 @@ public interface ExamRepository extends JpaRepository<Exam, Long> {
     Page<Exam> searchPublishedExams(@Param("search") String search, Pageable pageable);
 
     long countByPublishedTrue();
+
+    boolean existsByAccessCodeIgnoreCase(String accessCode);
+
+    boolean existsByAccessCodeIgnoreCaseAndIdNot(String accessCode, Long id);
 }

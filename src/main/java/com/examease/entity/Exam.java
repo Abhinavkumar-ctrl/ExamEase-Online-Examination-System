@@ -44,6 +44,9 @@ public class Exam {
     @Column(name = "results_visible", nullable = false)
     private boolean resultsVisible = true;
 
+    @Column(name = "access_code", unique = true, length = 32)
+    private String accessCode;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "teacher_id", nullable = false)
     private User teacher;
@@ -99,6 +102,9 @@ public class Exam {
 
     public boolean isResultsVisible() { return resultsVisible; }
     public void setResultsVisible(boolean resultsVisible) { this.resultsVisible = resultsVisible; }
+
+    public String getAccessCode() { return accessCode; }
+    public void setAccessCode(String accessCode) { this.accessCode = accessCode; }
 
     public User getTeacher() { return teacher; }
     public void setTeacher(User teacher) { this.teacher = teacher; }

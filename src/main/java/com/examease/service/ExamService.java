@@ -8,6 +8,7 @@ import com.examease.entity.ExamAttempt;
 import com.examease.entity.Question;
 import com.examease.entity.User;
 import com.examease.exception.BadRequestException;
+import com.examease.exception.ConflictException;
 import com.examease.exception.ForbiddenOperationException;
 import com.examease.exception.ResourceNotFoundException;
 import com.examease.repository.ExamAttemptRepository;
@@ -21,12 +22,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 @Service
 public class ExamService {
+
+    private static final String ACCESS_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final Pattern ACCESS_CODE_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{4,32}$");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final ExamRepository examRepository;
     private final UserRepository userRepository;
@@ -46,6 +53,7 @@ public class ExamService {
     @Transactional
     public ExamResponse createExam(ExamRequest req, Long teacherId) {
         validateSchedule(req.startTime(), req.endTime(), req.durationMinutes());
+        String normalizedCode = normalizeAndValidateAccessCode(req.accessCode(), null);
         User teacher = userRepository.findById(teacherId)
             .orElseThrow(() -> new ResourceNotFoundException("Teacher account not found."));
 
@@ -57,10 +65,11 @@ public class ExamService {
         exam.setStartTime(req.startTime());
         exam.setEndTime(req.endTime());
         exam.setPublished(Boolean.TRUE.equals(req.published()));
+        exam.setAccessCode(normalizedCode);
         exam.setTotalMarks(BigDecimal.ZERO);
         exam.setTeacher(teacher);
 
-        return toResponse(examRepository.save(exam), null);
+        return toResponse(examRepository.save(exam), null, true);
     }
 
     @Transactional
@@ -74,13 +83,16 @@ public class ExamService {
         exam.setDurationMinutes(req.durationMinutes());
         exam.setStartTime(req.startTime());
         exam.setEndTime(req.endTime());
+        if (req.accessCode() != null) {
+            exam.setAccessCode(normalizeAndValidateAccessCode(req.accessCode(), examId));
+        }
         if (req.published() != null) {
             if (req.published() && questionRepository.countByExamId(examId) == 0) {
                 throw new BadRequestException("Cannot publish an exam with zero questions. Add questions first.");
             }
             exam.setPublished(req.published());
         }
-        return toResponse(examRepository.save(exam), null);
+        return toResponse(examRepository.save(exam), null, true);
     }
 
     @Transactional
@@ -90,7 +102,36 @@ public class ExamService {
             throw new BadRequestException("Add at least one MCQ question before publishing this exam.");
         }
         exam.setPublished(published);
-        return toResponse(examRepository.save(exam), null);
+        return toResponse(examRepository.save(exam), null, true);
+    }
+
+    @Transactional(readOnly = true)
+    public String generateUniqueAccessCode() {
+        for (int attempt = 0; attempt < 25; attempt++) {
+            StringBuilder sb = new StringBuilder("EXM-");
+            for (int i = 0; i < 6; i++) {
+                sb.append(ACCESS_CODE_CHARS.charAt(SECURE_RANDOM.nextInt(ACCESS_CODE_CHARS.length())));
+            }
+            String candidate = sb.toString();
+            if (!examRepository.existsByAccessCodeIgnoreCase(candidate)) {
+                return candidate;
+            }
+        }
+        throw new ConflictException("Unable to generate a unique access code. Please try again.");
+    }
+
+    @Transactional
+    public ExamResponse generateAndAssignAccessCode(Long examId, Long teacherId) {
+        Exam exam = getOwnedExam(examId, teacherId);
+        exam.setAccessCode(generateUniqueAccessCode());
+        return toResponse(examRepository.save(exam), null, true);
+    }
+
+    @Transactional
+    public ExamResponse updateAccessCode(Long examId, String rawAccessCode, Long teacherId) {
+        Exam exam = getOwnedExam(examId, teacherId);
+        exam.setAccessCode(normalizeAndValidateAccessCode(rawAccessCode, examId));
+        return toResponse(examRepository.save(exam), null, true);
     }
 
     @Transactional
@@ -105,7 +146,7 @@ public class ExamService {
         Page<Exam> paged = examRepository.searchTeacherExams(
             teacherId, cleanSearch, published, PageRequest.of(Math.max(0, page), Math.min(50, Math.max(1, size)), Sort.by(Sort.Direction.DESC, "createdAt"))
         );
-        List<ExamResponse> items = paged.getContent().stream().map(e -> toResponse(e, null)).toList();
+        List<ExamResponse> items = paged.getContent().stream().map(e -> toResponse(e, null, true)).toList();
         return new PageResponse<>(items, paged.getNumber(), paged.getSize(), paged.getTotalElements(), paged.getTotalPages());
     }
 
@@ -115,7 +156,7 @@ public class ExamService {
         Page<Exam> paged = examRepository.searchPublishedExams(
             cleanSearch, PageRequest.of(Math.max(0, page), Math.min(50, Math.max(1, size)), Sort.by(Sort.Direction.ASC, "endTime"))
         );
-        List<ExamResponse> items = paged.getContent().stream().map(e -> toResponse(e, studentId)).toList();
+        List<ExamResponse> items = paged.getContent().stream().map(e -> toResponse(e, studentId, false)).toList();
         return new PageResponse<>(items, paged.getNumber(), paged.getSize(), paged.getTotalElements(), paged.getTotalPages());
     }
 
@@ -131,7 +172,8 @@ public class ExamService {
                 throw new ForbiddenOperationException("This examination is not currently published.");
             }
         }
-        return toResponse(exam, (!isAdmin && !isTeacher) ? currentUserId : null);
+        boolean includeAccessCode = isAdmin || isTeacher;
+        return toResponse(exam, (!isAdmin && !isTeacher) ? currentUserId : null, includeAccessCode);
     }
 
     @Transactional
@@ -180,7 +222,28 @@ public class ExamService {
         }
     }
 
+    private String normalizeAndValidateAccessCode(String raw, Long excludeExamId) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String code = raw.trim();
+        if (!ACCESS_CODE_PATTERN.matcher(code).matches()) {
+            throw new BadRequestException("Access code must be 4–32 characters using letters, numbers, hyphens, or underscores.");
+        }
+        boolean exists = (excludeExamId == null)
+            ? examRepository.existsByAccessCodeIgnoreCase(code)
+            : examRepository.existsByAccessCodeIgnoreCaseAndIdNot(code, excludeExamId);
+        if (exists) {
+            throw new ConflictException("This access code is already assigned to another examination. Please choose or generate a unique code.");
+        }
+        return code;
+    }
+
     public ExamResponse toResponse(Exam exam, Long studentId) {
+        return toResponse(exam, studentId, studentId == null);
+    }
+
+    public ExamResponse toResponse(Exam exam, Long studentId, boolean includeAccessCode) {
         LocalDateTime now = LocalDateTime.now();
         String windowStatus;
         if (now.isBefore(exam.getStartTime())) {
@@ -203,6 +266,8 @@ public class ExamService {
 
         int qCount = (int) questionRepository.countByExamId(exam.getId());
         long aCount = attemptRepository.countByExamId(exam.getId());
+        boolean requiresAccessCode = exam.getAccessCode() != null && !exam.getAccessCode().isBlank();
+        String visibleCode = includeAccessCode ? exam.getAccessCode() : null;
 
         return new ExamResponse(
             exam.getId(),
@@ -214,6 +279,8 @@ public class ExamService {
             exam.getEndTime(),
             exam.getTotalMarks(),
             exam.isPublished(),
+            requiresAccessCode,
+            visibleCode,
             qCount,
             aCount,
             exam.getTeacher().getId(),

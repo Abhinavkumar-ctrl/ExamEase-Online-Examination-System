@@ -11,6 +11,10 @@ public final class AttemptDtos {
 
     private AttemptDtos() {}
 
+    public record StartAttemptRequest(
+        String accessCode
+    ) {}
+
     public record SubmitAnswerItem(
         @NotNull(message = "Question ID is required")
         Long questionId,
@@ -27,6 +31,24 @@ public final class AttemptDtos {
         Long selectedOptionId
     ) {}
 
+    public record FlagQuestionRequest(
+        @NotNull(message = "Flagged status is required")
+        Boolean flagged
+    ) {}
+
+    public record FlagQuestionResponse(
+        Long attemptId,
+        Long questionId,
+        boolean flagged,
+        int flaggedCount
+    ) {}
+
+    public record FlaggedQuestionsResponse(
+        Long attemptId,
+        List<Long> flaggedQuestionIds,
+        int flaggedCount
+    ) {}
+
     public record AttemptViewResponse(
         Long attemptId,
         Long examId,
@@ -39,7 +61,8 @@ public final class AttemptDtos {
         long remainingSeconds,
         String status,
         List<QuestionDtos.StudentQuestionDto> questions,
-        List<SavedAnswerDto> savedAnswers
+        List<SavedAnswerDto> savedAnswers,
+        List<Long> flaggedQuestionIds
     ) {}
 
     public record AttemptSummaryDto(

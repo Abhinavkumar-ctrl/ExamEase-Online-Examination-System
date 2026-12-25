@@ -22,9 +22,11 @@ public class AttemptController {
     }
 
     @PostMapping("/exams/{examId}/start")
-    public ResponseEntity<AttemptViewResponse> start(@PathVariable Long examId) {
+    public ResponseEntity<AttemptViewResponse> start(@PathVariable Long examId,
+                                                     @RequestBody(required = false) StartAttemptRequest request) {
+        String accessCode = request != null ? request.accessCode() : null;
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(attemptService.startAttempt(examId, SecurityUtils.getCurrentUserId()));
+            .body(attemptService.startAttempt(examId, accessCode, SecurityUtils.getCurrentUserId()));
     }
 
     @GetMapping("/{attemptId}")
@@ -36,6 +38,20 @@ public class AttemptController {
     public ResponseEntity<SavedAnswerDto> saveAnswer(@PathVariable Long attemptId,
                                                      @Valid @RequestBody SubmitAnswerItem item) {
         return ResponseEntity.ok(attemptService.saveSingleAnswer(attemptId, item, SecurityUtils.getCurrentUserId()));
+    }
+
+    @PutMapping("/{attemptId}/questions/{questionId}/flag")
+    public ResponseEntity<FlagQuestionResponse> toggleFlag(@PathVariable Long attemptId,
+                                                           @PathVariable Long questionId,
+                                                           @Valid @RequestBody FlagQuestionRequest request) {
+        return ResponseEntity.ok(attemptService.toggleQuestionFlag(
+            attemptId, questionId, Boolean.TRUE.equals(request.flagged()), SecurityUtils.getCurrentUserId()
+        ));
+    }
+
+    @GetMapping("/{attemptId}/flagged")
+    public ResponseEntity<FlaggedQuestionsResponse> getFlagged(@PathVariable Long attemptId) {
+        return ResponseEntity.ok(attemptService.getFlaggedQuestions(attemptId, SecurityUtils.getCurrentUserId()));
     }
 
     @PostMapping("/{attemptId}/submit")
